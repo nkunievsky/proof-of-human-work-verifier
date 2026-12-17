@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=camera-required-v1";
+import {defaultTrust} from "./verify.js?v=reader-2";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -17,7 +17,7 @@ function clear() {
 function createSource(id,label,accept,container="#inputs") {
   const field = document.createElement("fieldset");
   field.innerHTML = '<legend></legend><div class="mode"><button type="button">File</button><button type="button">Link</button></div><input type="file"><input type="url" placeholder="https://…" autocomplete="off" spellcheck="false">';
-  field.querySelector("legend").textContent = label;
+  field.querySelector("legend").textContent = label + (id.endsWith("pdf") ? " (optional)" : "");
   const [fileButton,linkButton] = field.querySelectorAll("button");
   const [file,url] = field.querySelectorAll("input");
   file.accept = accept;
@@ -36,10 +36,10 @@ function createSource(id,label,accept,container="#inputs") {
   sources.set(id,{label,file,url});
   document.querySelector(container).append(field);
 }
-createSource("pdf","Paper PDF",".pdf,application/pdf");
 createSource("certificate","Certificate",".json,application/json");
-createSource("second-pdf","Second paper PDF",".pdf,application/pdf","#second-inputs");
+createSource("pdf","Paper PDF",".pdf,application/pdf");
 createSource("second-cert","Second certificate",".json,application/json","#second-inputs");
+createSource("second-pdf","Second paper PDF",".pdf,application/pdf","#second-inputs");
 form.addEventListener("input",clear);
 let comparing = false;
 const strictBox = document.querySelector("#require-scoped");
@@ -81,6 +81,7 @@ function directURL(input,id) {
 }
 async function read(id,signal) {
   const {label,file,url} = sources.get(id);
+  if (id.endsWith("pdf") && (file.disabled ? !url.value.trim() : !file.files.length)) return null;
   const max = 64*1024*1024;
   if (!file.disabled) {
     const selected = file.files[0];
@@ -125,18 +126,21 @@ function show(r,custom,trust) {
   if (r.compared) {
     const {conflicts,shared} = r.compared;
     status(conflicts ? "Overlapping allocations found" : "No conflicting markers found", conflicts > 0);
-    explain("Both PDF and certificate pairs passed verification. " +
-      (conflicts ? conflicts+" second(s) appear in distinct signed allocations." :
+    explain("Both certificates passed verification. " +
+      (conflicts ? duration(conflicts*1000)+" of recorded time appears in distinct signed allocations." :
         "No disclosed second was claimed by two distinct signed allocations.") +
-      (shared ? " The histories share "+shared+" second(s) from the same signed allocations." : ""));
-  } else status(chained ? "PDF, revision history and camera audits verified" : "PDF, certificate and sampled camera audit verified");
-  explain(r.edition+" matched. The allocation signature is valid under "+(custom ? "the registry key you supplied." : "the verifier’s published registry key."));
+      (shared ? " The histories share "+duration(shared*1000)+" from identical signed allocations." : ""));
+  } else status(chained ? "Certificate and revision history verified" : "Certificate and camera audit verified");
+  explain("The allocation signature is valid under "+(custom ? "the registry key you supplied." : "the verifier’s published registry key."));
   const dl = document.createElement("dl");
   function row(label,value,mono=false) {
     const dt=document.createElement("dt"),dd=document.createElement("dd");
     dt.textContent=label; dd.textContent=value; if (mono) dd.className="digest"; dl.append(dt,dd);
   }
+  const pdfCheck = edition => edition ? edition+" matched." : "No PDF supplied. The document match was not checked.";
+  row(r.compared ? "First PDF" : "PDF match",pdfCheck(r.edition));
   if(r.compared) {
+    row("Second PDF",pdfCheck(r.compared.edition));
     row("Comparison policy",r.compared.strict ? "Independently pinned recording credentials required." :
       "Disclosed markers only. Different recording identities can produce different markers for the same time.");
     row("First history",duration(r.history.total*1000));
@@ -196,8 +200,8 @@ form.addEventListener("submit",async event => {
     }
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
-    status("Checking signature and PDF…");
-    worker = new Worker(new URL("./worker.js?v=camera-required-v1",import.meta.url));
+    status("Checking the signed evidence…");
+    worker = new Worker(new URL("./worker.js?v=reader-2",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);
@@ -218,6 +222,6 @@ form.addEventListener("submit",async event => {
     const secondSource = sources.get("second-cert");
     const secondURL = comparing && secondSource.file.disabled ? directURL(secondSource.url.value.trim(),"second-cert").href : null;
     worker.postMessage({pdf,certificate,trust,histories,comparison,manifestURL,secondURL,proofFiles,strict:document.querySelector("#require-scoped").checked,exhaustive:document.querySelector("#require-exhaustive").checked},
-      [pdf,certificate,...histories,...comparison]);
+      [pdf,certificate,...histories,...comparison].filter(x=>x !== null));
   } catch (err) {fail(err.message);}
 });

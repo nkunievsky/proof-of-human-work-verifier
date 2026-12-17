@@ -2,15 +2,15 @@
 
 [**Verify a certificate**](https://nkunievsky.github.io/proof-of-human-work-verifier/) · [**Compare two allocations**](https://nkunievsky.github.io/proof-of-human-work-verifier/#compare) · [**Install the VS Code extension**](https://github.com/nkunievsky/proof-of-human-work-vscode)
 
-This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Checking a paper requires its distributed PDF and matching certificate. Select local files or enter direct HTTPS links that permit browser access. For a paged export on disk, include its folder of adjacent proof files.
+This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. For a paged export on disk, include its folder of adjacent proof files.
 
 ## Verify one edition
 
-The reader checks the PDF binding, registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
+The reader checks the registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
 
 ## Compare two histories
 
-Choose **Compare allocations** and provide both PDF/certificate pairs from the same registry. The reader verifies each independently before reporting a comparison. It matches disclosed per-second markers across both histories, including signed ancestor allocations and team contributions.
+Choose **Compare allocations** and provide two certificates from the same registry. Each PDF is optional. A supplied PDF must match its certificate. The result reports the document-match status separately for each paper. The reader verifies each independently before reporting a comparison. It matches disclosed per-second markers across both histories, including signed ancestor allocations and team contributions.
 
 | Result | Interpretation |
 | --- | --- |

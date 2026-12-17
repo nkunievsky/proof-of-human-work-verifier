@@ -184,13 +184,14 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
   check(p?.kind === "attendance-allocation-v1" && p.proof_type === "ed25519-registry-receipt" && p.zero_knowledge === false,"Unsupported certificate format. Choose a Proof of Human Work allocation certificate.");
   check(typeof trust?.registry_id === "string" && trust.registry_id === p.registry_id,"The certificate names a different registry. Supply an independently trusted key for its issuer under Registry key.");
   await signature(trust.public_key,cert.signature,p);
-  const edition = await matchPDF(pdf,cert,trust);
+  const edition = pdf === null ? null : await matchPDF(pdf,cert,trust);
   const allSeconds = new Set(), allocations = new Set(), cameraSlots = new Map();
   let current = cert, latest, total = 0, revisions = 0, audited = true;
   const links = [], credentials = new Map();
   let scopedSeconds = 0, privateSeconds = 0;
   while (current) {
     const body = current.payload;
+    check(typeof body.pdf_sha256 === "string" && digestPattern.test(body.pdf_sha256),"Invalid certified PDF digest.");
     check(body.registry_id === trust.registry_id && body.kind === p.kind && body.proof_type === p.proof_type &&
       body.zero_knowledge === false && !allocations.has(body.allocation_id), "Invalid or repeated allocation in revision history.");
     allocations.add(body.allocation_id);
@@ -207,7 +208,7 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
       if (chain.base_certificate) {
         allocation = chain.base_certificate.payload;
         if (current === cert) check(integer(chain.original_length) && chain.original_length > 0 &&
-          chain.original_length <= pdf.length && await sha(pdf.subarray(0,chain.original_length)) === allocation.pdf_sha256,
+          (pdf === null || (chain.original_length <= pdf.length && await sha(pdf.subarray(0,chain.original_length)) === allocation.pdf_sha256)),
           "Linked PDF differs from its certified original.");
       }
     }

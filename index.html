@@ -6,7 +6,7 @@
 <meta name="description" content="Verify the PDF, certificate and proofs for a Proof of Human Work edition, or check two signed allocation histories for overlapping time.">
 <title>Certificate verifier · Proof of Human Work</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=reader-2"></script>
 </head>
 <body>
 <header><div class="bar"><a class="brand" href="./"><img width="32" height="32" src="mark.svg" alt=""> Proof of Human Work</a>
@@ -17,7 +17,7 @@
 <nav class="switch" aria-label="Verification task"><a href="#verify" id="single-mode" aria-current="page">Verify a certificate</a><a href="#compare" id="compare-mode">Compare allocations</a></nav>
 <div class="layout"><div>
 <form id="verify-form">
-<section class="panel"><h2 id="first-heading">Paper and certificate</h2><p class="hint">Use the exact PDF distributed with the certificate.</p><div class="inputs" id="inputs"></div>
+<section class="panel"><h2 id="first-heading">Paper and certificate</h2><p class="hint">Select the certificate. Add the distributed PDF to check the document match.</p><div class="inputs" id="inputs"></div>
 <details><summary>Evidence folder <small>if supplied</small></summary><label>Folder containing the exported proof files<input type="file" id="proof-folder" webkitdirectory multiple></label><p>For local exports with adjacent pp-*.blob files, select their folder. A certificate link resolves its proof files beside it.</p></details></section>
 <section class="panel" id="second-panel" hidden><h2>Second paper</h2><p class="hint">Choose another edition signed by the same registry.</p><div class="inputs" id="second-inputs"></div>
 <details><summary>Second evidence folder <small>if supplied</small></summary><label>Folder for the second certificate<input type="file" id="second-proof-folder" webkitdirectory multiple></label></details></section>
@@ -27,8 +27,8 @@
 <label>Additional certificates for camera-history checks<input type="file" id="camera-history" multiple accept=".json,application/json"></label></details></section>
 <div class="actions"><button class="primary" type="submit" id="submit-task">Verify certificate</button></div></form>
 <section id="result" hidden aria-live="polite" aria-atomic="true" tabindex="-1"></section></div>
-<aside><h2 id="info-title">What gets checked</h2><div id="single-info"><p>The browser checks the PDF against the signed allocation, validates the required camera evidence and checks the proofs used by the edition.</p><p>The report distinguishes recorded presence from estimated editor activity.</p></div>
-<div id="compare-info" hidden><p>Both editions must pass verification. The reader then compares their per-second allocation markers, including those in their revision histories.</p><p>Reusing the same signed allocation in a shared history is reported separately. A marker in two distinct signed allocations is a conflict.</p><p>Strict mode needs a trusted recording credential file. You can choose a marker-only comparison under Verification options.</p></div>
+<aside><h2 id="info-title">What gets checked</h2><div id="single-info"><p>The browser checks the registry signature, required camera evidence and edition proofs. Add a PDF to verify that it matches the signed allocation.</p><p>The report distinguishes recorded presence from estimated editor activity.</p></div>
+<div id="compare-info" hidden><p>Both certificates must pass verification. The reader then compares their per-second allocation markers, including those in their revision histories.</p><p>Reusing the same signed allocation in a shared history is reported separately. A marker in two distinct signed allocations is a conflict.</p><p>Strict mode needs a trusted recording credential file. You can choose a marker-only comparison under Verification options.</p></div>
 <h3>File privacy</h3><p>Selected files are processed on your device. Using a link contacts its host. Some proofs also require public verification data.</p>
 <a href="https://github.com/nkunievsky/proof-of-human-work-vscode/blob/main/docs/user-guide.pdf">Read the user guide ↗</a></aside></div>
 </main><footer><div class="bar"><span>Proof of Human Work</span><a href="https://github.com/nkunievsky/proof-of-human-work-verifier/issues">Report a verifier issue ↗</a></div></footer>
