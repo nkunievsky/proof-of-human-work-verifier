@@ -1,0 +1,223 @@
+import {defaultTrust} from "./verify.js?v=camera-required-v1";
+
+const form = document.querySelector("#verify-form");
+const result = document.querySelector("#result");
+const keyInput = document.querySelector("#key");
+const sources = new Map();
+let worker, controller, generation = 0;
+function clear() {
+  generation++;
+  worker?.terminate();
+  worker = null;
+  controller?.abort();
+  result.hidden = true;
+  result.replaceChildren();
+}
+
+function createSource(id,label,accept,container="#inputs") {
+  const field = document.createElement("fieldset");
+  field.innerHTML = '<legend></legend><div class="mode"><button type="button">File</button><button type="button">Link</button></div><input type="file"><input type="url" placeholder="https://…" autocomplete="off" spellcheck="false">';
+  field.querySelector("legend").textContent = label;
+  const [fileButton,linkButton] = field.querySelectorAll("button");
+  const [file,url] = field.querySelectorAll("input");
+  file.accept = accept;
+  file.setAttribute("aria-label",label+" file");
+  url.setAttribute("aria-label",label+" link");
+  function select(link) {
+    clear();
+    file.hidden = file.disabled = link;
+    url.hidden = url.disabled = !link;
+    fileButton.setAttribute("aria-pressed",String(!link));
+    linkButton.setAttribute("aria-pressed",String(link));
+  }
+  fileButton.onclick = () => select(false);
+  linkButton.onclick = () => {select(true); url.focus();};
+  select(false);
+  sources.set(id,{label,file,url});
+  document.querySelector(container).append(field);
+}
+createSource("pdf","Paper PDF",".pdf,application/pdf");
+createSource("certificate","Certificate",".json,application/json");
+createSource("second-pdf","Second paper PDF",".pdf,application/pdf","#second-inputs");
+createSource("second-cert","Second certificate",".json,application/json","#second-inputs");
+form.addEventListener("input",clear);
+let comparing = false;
+const strictBox = document.querySelector("#require-scoped");
+const preferences = {single:false,compare:true};
+function setMode() {
+  clear();
+  const next = location.hash === "#compare";
+  preferences[comparing ? "compare" : "single"] = strictBox.checked;
+  comparing = next;
+  strictBox.checked = preferences[next ? "compare" : "single"];
+  for (const [id, selected] of [["single-mode",!next],["compare-mode",next]]) {
+    const link = document.getElementById(id);
+    if (selected) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+  document.querySelector("#second-panel").hidden = !next;
+  document.querySelector("#single-info").hidden = next;
+  document.querySelector("#compare-info").hidden = !next;
+  document.querySelector("#first-heading").textContent = next ? "First paper" : "Paper and certificate";
+  document.querySelector("#submit-task").textContent = next ? "Compare allocations" : "Verify certificate";
+  document.querySelector("#info-title").textContent = next ? "How overlap is counted" : "What gets checked";
+}
+setMode();
+window.addEventListener("hashchange",setMode);
+keyInput.onchange = () => {document.querySelector("#reset-key").hidden = !keyInput.files.length; clear();};
+document.querySelector("#reset-key").onclick = () => {keyInput.value=""; keyInput.onchange();};
+
+function directURL(input,id) {
+  let url;
+  try { url = new URL(input); } catch { throw Error("Enter a complete HTTPS link for the "+sources.get(id).label+"."); }
+  if (url.protocol !== "https:" || url.username || url.password) throw Error("Use a public HTTPS link without login credentials.");
+  const parts = url.pathname.split("/");
+  if (url.hostname === "github.com" && parts[3] === "blob" && parts.length >= 6) {
+    url = new URL("https://raw.githubusercontent.com/"+[parts[1],parts[2],...parts.slice(4)].join("/"));
+  } else if ((id === "certificate" || id === "second-cert") && url.hostname === "gist.github.com" && /^\/[\w-]+\/[a-f0-9]+(?:\/[a-f0-9]+)?\/?$/.test(url.pathname)) {
+    url = new URL("https://gist.githubusercontent.com/"+parts[1]+"/"+parts[2]+"/raw/"+(parts[3] ? parts[3]+"/" : "")+"certificate.json");
+  }
+  return url;
+}
+async function read(id,signal) {
+  const {label,file,url} = sources.get(id);
+  const max = 64*1024*1024;
+  if (!file.disabled) {
+    const selected = file.files[0];
+    if (!selected) throw Error("Choose a "+label+" file or paste its link.");
+    if (selected.size > max) throw Error(label+" exceeds the 64 MiB limit.");
+    return selected.arrayBuffer();
+  }
+  const target = directURL(url.value.trim(),id);
+  const message = "Could not download the "+label+". Use a direct link that allows browser access, or download the file and choose File.";
+  let response;
+  try { response = await fetch(target,{credentials:"omit",referrerPolicy:"no-referrer",signal}); }
+  catch { throw Error(message); }
+  if (!response.ok || !response.body) throw Error(message);
+  const reader = response.body.getReader(), chunks = [];
+  let size = 0;
+  for (;;) {
+    const {value,done} = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { await reader.cancel(); throw Error(label+" exceeds the 64 MiB limit."); }
+    chunks.push(value);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+function status(title,error=false) {
+  result.replaceChildren();
+  result.hidden = false;
+  result.classList.toggle("error",error);
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  result.append(heading);
+}
+function explain(message) {
+  const p = document.createElement("p"); p.textContent = message; result.append(p);
+}
+function duration(ms) {
+  const s = ms/1000, h = Math.floor(s/3600), m = Math.floor(s%3600/60);
+  return [h ? h+" h" : "",m ? m+" min" : "",(s%60 || !h && !m) ? Number((s%60).toFixed(3))+" s" : ""].filter(Boolean).join(" ");
+}
+function show(r,custom,trust) {
+  const chained = Boolean(r.history?.links.length);
+  if (r.compared) {
+    const {conflicts,shared} = r.compared;
+    status(conflicts ? "Overlapping allocations found" : "No conflicting markers found", conflicts > 0);
+    explain("Both PDF and certificate pairs passed verification. " +
+      (conflicts ? conflicts+" second(s) appear in distinct signed allocations." :
+        "No disclosed second was claimed by two distinct signed allocations.") +
+      (shared ? " The histories share "+shared+" second(s) from the same signed allocations." : ""));
+  } else status(chained ? "PDF, revision history and camera audits verified" : "PDF, certificate and sampled camera audit verified");
+  explain(r.edition+" matched. The allocation signature is valid under "+(custom ? "the registry key you supplied." : "the verifier’s published registry key."));
+  const dl = document.createElement("dl");
+  function row(label,value,mono=false) {
+    const dt=document.createElement("dt"),dd=document.createElement("dd");
+    dt.textContent=label; dd.textContent=value; if (mono) dd.className="digest"; dl.append(dt,dd);
+  }
+  if(r.compared) {
+    row("Comparison policy",r.compared.strict ? "Independently pinned recording credentials required." :
+      "Disclosed markers only. Different recording identities can produce different markers for the same time.");
+    row("First history",duration(r.history.total*1000));
+    row("Second history",duration(r.compared.total*1000));
+    row("Second PDF SHA-256",r.compared.hash,true);
+    row("Seconds shared through identical signed allocations",String(r.compared.shared));
+    row("Seconds claimed by distinct signed allocations",String(r.compared.conflicts));
+    row("Second history, seconds with directly checked timestamps",r.compared.scoped+" of "+r.compared.total);
+  }
+  row("Seconds with private recording minutes",r.privateSeconds+" of "+r.history.total+(r.privateSeconds && r.privateSeconds<r.history.total ? " (mixed evidence across editions or contributors)" : ""));
+  row("Seconds with directly checked timestamp evidence in history",r.scopedSeconds+" of "+r.history.total);
+  if(r.sampledTime!=null) row("Current edition time audit","Puzzle verified · "+r.sampledTime+" newly credited seconds sampled");
+  if(r.history?.links.length) {
+    row("Certified revision history",r.history.revisions+" editions · "+duration(r.history.total*1000)+" total");
+    row("Inherited recorded time",duration((r.history.total-r.recorded)*1000));
+    row("Continuity verified",r.history.links.map((link,i)=>'Edition '+(r.history.revisions-i)+' · '+link.model+' · '+link.comparisons+' GitHub-witnessed comparison'+(link.comparisons===1?'':'s')).join('; '));
+  }
+  row(r.history?.links.length ? "Current edition recorded time" : "Registry-attested presence",duration(r.recorded*1000)+(r.team ? " across contributing devices" : ""));
+  row(chained ? "Current edition timestamped windows" : "Timestamped camera windows verified",String(r.counts.cameraCheckpoints ?? r.counts.camera));
+  if (r.counts.cameraDrawn) row("Current edition camera audit",r.counts.cameraDrawn+" of "+r.counts.cameraSampledPopulation+" eligible minutes randomly selected across sampled devices · delay puzzles verified");
+  if (r.counts.excludedCameraMinutes) row("Excluded camera minutes in this edition",String(r.counts.excludedCameraMinutes)+" · zero credited seconds");
+  row("Contributing devices with verified samples",r.auditedDevices+" of "+r.devices);
+  row("Estimated engagement",r.active === null ? "No modeled time in this certificate" : duration(r.active)+" across "+duration(r.modeled*1000)+" of modeled presence");
+  if (r.counts.camera) row("What the sample proves",r.counts.cameraPolicy==="camera-minute-3-yunet-candidates-v1" ? "Each of three committed candidate lists in every proved window contains a qualifying YuNet face detection. Image capture, candidate extraction and liveness rely on the recorder." : r.counts.cameraPolicy==="camera-minute-3-yunet-output-maps-v1" ? "At least one qualifying face in each of three committed YuNet output maps per proved window. Image-to-map inference and liveness rely on the recorder. The proof does not identify the person." : "The private-pixel classifier ran on the three frames in each disclosed window.");
+  const proofs = [];
+  if (r.scoped) proofs.push("Timestamp and marker proofs covering "+r.scoped+" seconds");
+  if (r.counts.activity) proofs.push(r.counts.activity+" activity proof"+(r.counts.activity===1?"":"s"));
+  if (r.counts.engagement) proofs.push(r.counts.engagement+" engagement proof"+(r.counts.engagement===1?"":"s"));
+  if (r.counts.camera) proofs.push(r.counts.camera+" camera proof"+(r.counts.camera===1?"":"s"));
+  row(chained ? "Current edition zero-knowledge proofs" : "Zero-knowledge proofs",
+      proofs.length ? proofs.join(" · ") : "No embedded proofs in this allocation");
+  row("Certified PDF SHA-256",r.hash,true);
+  row("Registry ID",r.registry,true);
+  row("Registry public key",trust.public_key,true);
+  result.append(dl); result.focus();
+}
+form.addEventListener("submit",async event => {
+  event.preventDefault(); clear();
+  const current = generation;
+  controller = new AbortController();
+  status("Reading files…");
+  function fail(message) {
+    if (current !== generation) return;
+    controller.abort(); worker?.terminate(); worker=null;
+    status("Verification incomplete",true); explain(message); result.focus();
+  }
+  try {
+    const custom = keyInput.files[0];
+    if (custom?.size > 8192) throw Error("Choose a small registry public key JSON file.");
+    let trust = defaultTrust;
+    if (custom) {
+      try {
+        const key = JSON.parse(await custom.text());
+        if (typeof key.registry_id !== "string" || typeof key.public_key !== "string" || !/^[a-f0-9]{64}$/.test(key.public_key)) throw Error();
+        trust = {registry_id:key.registry_id,public_key:key.public_key,scoped_credentials:key.scoped_credentials};
+      } catch { throw Error("The registry key must contain a registry_id and a 32-byte hexadecimal public_key."); }
+    }
+    const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
+    if (current !== generation) return;
+    status("Checking signature and PDF…");
+    worker = new Worker(new URL("./worker.js?v=camera-required-v1",import.meta.url));
+    worker.onmessage = ({data}) => {
+      if (current !== generation) return;
+      if (data.progress) status(data.progress);
+      else if (data.error) fail(data.error);
+      else {worker.terminate(); worker=null; show(data.result,custom,trust);}
+    };
+    worker.onerror = () => fail("The verification engine could not run in this browser. Reload the page or try a current browser.");
+    const files = [...document.querySelector("#camera-history").files];
+    if (files.reduce((n,f)=>n+f.size,0)>64*1024*1024) throw Error("Additional certificates exceed 64 MiB.");
+    const histories = await Promise.all(files.map(f=>f.arrayBuffer()));
+    if (current !== generation) return;
+    const comparison = comparing ? await Promise.all(["second-pdf","second-cert"].map(id=>read(id,controller.signal))) : [];
+    if (current !== generation) return;
+    const proofFiles = [...document.querySelector("#proof-folder").files,...(comparing ? document.querySelector("#second-proof-folder").files : [])]
+      .filter(f=>/^pp-[0-9a-f]{64}\.blob$/.test(f.name));
+    const certSource = sources.get("certificate");
+    const manifestURL = certSource.file.disabled ? directURL(certSource.url.value.trim(),"certificate").href : null;
+    const secondSource = sources.get("second-cert");
+    const secondURL = comparing && secondSource.file.disabled ? directURL(secondSource.url.value.trim(),"second-cert").href : null;
+    worker.postMessage({pdf,certificate,trust,histories,comparison,manifestURL,secondURL,proofFiles,strict:document.querySelector("#require-scoped").checked,exhaustive:document.querySelector("#require-exhaustive").checked},
+      [pdf,certificate,...histories,...comparison]);
+  } catch (err) {fail(err.message);}
+});

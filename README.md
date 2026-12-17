@@ -1,0 +1,28 @@
+# Proof of Human Work · Certificate verifier
+
+[**Verify a certificate**](https://nkunievsky.github.io/proof-of-human-work-verifier/) · [**Compare two allocations**](https://nkunievsky.github.io/proof-of-human-work-verifier/#compare) · [**Install the VS Code extension**](https://github.com/nkunievsky/proof-of-human-work-vscode)
+
+This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Checking a paper requires its distributed PDF and matching certificate. Select local files or enter direct HTTPS links that permit browser access. For a paged export on disk, include its folder of adjacent proof files.
+
+## Verify one edition
+
+The reader checks the PDF binding, registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
+
+## Compare two histories
+
+Choose **Compare allocations** and provide both PDF/certificate pairs from the same registry. The reader verifies each independently before reporting a comparison. It matches disclosed per-second markers across both histories, including signed ancestor allocations and team contributions.
+
+| Result | Interpretation |
+| --- | --- |
+| Shared signed allocation | The same marker belongs to the same authenticated allocation in both histories. This includes rechecking the same edition or inheriting a common ancestor. |
+| Overlapping allocations | The same marker belongs to distinct signed allocations. The report counts these conflicting seconds. |
+| No conflicting markers found | The reader found no conflicting marker in the two supplied histories under the selected policy. |
+| Verification incomplete | A supplied edition or a required trust or evidence check failed. There is no completed comparison verdict. |
+
+Strict comparison requires independent credential pins for all credited contributors. Select the trusted recording credential JSON under **Registry and recording credential**. The optional marker-only policy reports only what the disclosed markers show. Separate identities and undisclosed certificates limit what a reader can detect. Estimated active time is distinct from recorded seconds.
+
+## Running locally
+
+Serve this directory over localhost, for example with `python3 -m http.server 8000 --bind 127.0.0.1`, then open `http://127.0.0.1:8000/`. Use a current browser with WebCrypto, WebAssembly and Web Workers. Selected local files stay in the browser. Link mode fetches the requested files from their hosts. Large continuity circuits may require an additional integrity-checked public CRS download.
+
+The shipped reader assets target the extension’s 0.7.37 verification policies. The UI is in `index.html`, `app.js` and `style.css`. The worker in `worker.js` orchestrates verification, `verify.js` validates editions and histories, and `compare.mjs` compares authenticated marker ownership. Run `node tests/comparison.mjs` for the distinction between shared history and conflicting allocations. Distribution licenses are collected in [Third-party notices](THIRD_PARTY.md).
