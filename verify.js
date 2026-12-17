@@ -317,7 +317,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
       check(other?.payload?.registry_id === trust.registry_id,"Camera comparison uses a different registry.");
       await signature(trust.public_key,other.signature,other.payload);
       checkCameraMinutes(other.payload,other.payload.camera_requirement);
-      await verifyCamera(other.payload.camera_audit,other.payload.work_id,trust.public_key,signature,known,other.payload.credited_seconds,historyObjects);
+      await verifyCamera(other.payload.camera_audit,other.payload.work_id,trust.public_key,signature,known,other.payload.credited_seconds,historyObjects instanceof Map ? historyObjects.get(other) : historyObjects);
     }
   }
   async function submit(kind,proof,expected) {

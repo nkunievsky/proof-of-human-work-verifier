@@ -6,7 +6,7 @@
 <meta name="description" content="Verify the PDF, certificate and proofs for a Proof of Human Work edition, or check two signed allocation histories for overlapping time.">
 <title>Certificate verifier · Proof of Human Work</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
-<script type="module" src="app.js?v=reader-2"></script>
+<script type="module" src="app.js?v=portable-1"></script>
 </head>
 <body>
 <header><div class="bar"><a class="brand" href="./"><img width="32" height="32" src="mark.svg" alt=""> Proof of Human Work</a>
@@ -17,10 +17,10 @@
 <nav class="switch" aria-label="Verification task"><a href="#verify" id="single-mode" aria-current="page">Verify a certificate</a><a href="#compare" id="compare-mode">Compare allocations</a></nav>
 <div class="layout"><div>
 <form id="verify-form">
-<section class="panel"><h2 id="first-heading">Paper and certificate</h2><p class="hint">Select the certificate. Add the distributed PDF to check the document match.</p><div class="inputs" id="inputs"></div>
-<details><summary>Evidence folder <small>if supplied</small></summary><label>Folder containing the exported proof files<input type="file" id="proof-folder" webkitdirectory multiple></label><p>For local exports with adjacent pp-*.blob files, select their folder. A certificate link resolves its proof files beside it.</p></details></section>
+<section class="panel"><h2 id="first-heading">Paper and certificate</h2><p class="hint">Choose the single certificate.json file. Add the distributed PDF to check the document match.</p><div class="inputs" id="inputs"></div>
+<details><summary>Evidence folder <small>older exports only</small></summary><label>Folder containing the exported proof files<input type="file" id="proof-folder" webkitdirectory multiple></label><p>For local exports with adjacent pp-*.blob files, select their folder. A certificate link resolves its proof files beside it.</p></details></section>
 <section class="panel" id="second-panel" hidden><h2>Second paper</h2><p class="hint">Choose another edition signed by the same registry.</p><div class="inputs" id="second-inputs"></div>
-<details><summary>Second evidence folder <small>if supplied</small></summary><label>Folder for the second certificate<input type="file" id="second-proof-folder" webkitdirectory multiple></label></details></section>
+<details><summary>Second evidence folder <small>older exports only</small></summary><label>Folder for the second certificate<input type="file" id="second-proof-folder" webkitdirectory multiple></label></details></section>
 <section class="options"><details id="issuer"><summary>Registry and recording credential</summary><p>The default key identifies the project registry. For another issuer, supply a public key obtained independently of the certificate. Strict comparison also needs trusted recording credential pins for each contributing device.</p><label>Trusted public key or recording-credential.json<input type="file" id="key" accept=".json,application/json"></label><button type="button" id="reset-key" hidden>Use default key</button></details>
 <details id="policy"><summary>Verification options</summary><label class="check"><input type="checkbox" id="require-scoped">Require an independently pinned recording credential for every allocation</label>
 <label class="check"><input type="checkbox" id="require-exhaustive">Require directly checked timestamps for every credited second</label>

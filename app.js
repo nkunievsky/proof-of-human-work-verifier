@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=reader-2";
+import {defaultTrust} from "./verify.js?v=portable-1";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -86,6 +86,7 @@ async function read(id,signal) {
   if (!file.disabled) {
     const selected = file.files[0];
     if (!selected) throw Error("Choose a "+label+" file or paste its link.");
+    if (!id.endsWith("pdf")) return selected;
     if (selected.size > max) throw Error(label+" exceeds the 64 MiB limit.");
     return selected.arrayBuffer();
   }
@@ -101,7 +102,7 @@ async function read(id,signal) {
     const {value,done} = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > max) { await reader.cancel(); throw Error(label+" exceeds the 64 MiB limit."); }
+    if (size > max) { await reader.cancel(); throw Error(label+" exceeds the 64 MiB link limit. Download it and select File."); }
     chunks.push(value);
   }
   return new Blob(chunks).arrayBuffer();
@@ -201,7 +202,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=reader-2",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=portable-1",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);
@@ -210,8 +211,7 @@ form.addEventListener("submit",async event => {
     };
     worker.onerror = () => fail("The verification engine could not run in this browser. Reload the page or try a current browser.");
     const files = [...document.querySelector("#camera-history").files];
-    if (files.reduce((n,f)=>n+f.size,0)>64*1024*1024) throw Error("Additional certificates exceed 64 MiB.");
-    const histories = await Promise.all(files.map(f=>f.arrayBuffer()));
+    const histories = files;
     if (current !== generation) return;
     const comparison = comparing ? await Promise.all(["second-pdf","second-cert"].map(id=>read(id,controller.signal))) : [];
     if (current !== generation) return;
@@ -222,6 +222,6 @@ form.addEventListener("submit",async event => {
     const secondSource = sources.get("second-cert");
     const secondURL = comparing && secondSource.file.disabled ? directURL(secondSource.url.value.trim(),"second-cert").href : null;
     worker.postMessage({pdf,certificate,trust,histories,comparison,manifestURL,secondURL,proofFiles,strict:document.querySelector("#require-scoped").checked,exhaustive:document.querySelector("#require-exhaustive").checked},
-      [pdf,certificate,...histories,...comparison].filter(x=>x !== null));
+      [pdf,certificate,...histories,...comparison].filter(x=>x instanceof ArrayBuffer));
   } catch (err) {fail(err.message);}
 });

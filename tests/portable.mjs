@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {readTransport} from "../portable.js";
+import {proofText} from "../proof-objects.js";
+
+const content = "synthetic proof";
+const sha256 = createHash("sha256").update(content).digest("hex");
+const descriptor = {kind:"paper-presence-blob-v1", sha256, bytes:content.length};
+const header = '{"kind":"paper-presence-portable-v1",\n"document":{"test":true},\n"objects":{\n';
+const record = JSON.stringify(sha256) + ":" + JSON.stringify(content) + "\n";
+const bundle = line => new Blob([header, line, "}}\n"]);
+const external = () => assert.fail("Portable evidence must come from this file");
+const open = file => readTransport(file, {}, external);
+const good = await open(bundle(record));
+assert.deepEqual(good.cert, {test:true});
+assert.equal(await proofText(descriptor,good.objects),content);
+const changed = await open(bundle(record.replace(content,"Synthetic proof")));
+await assert.rejects(proofText(descriptor,changed.objects), /digest/);
+const missing = await open(bundle(""));
+await assert.rejects(proofText(descriptor,missing.objects), /Missing/);
+await assert.rejects(open(bundle(record + "," + record)), /repeated/);
+await assert.rejects(open(new Blob([header, record])), /Incomplete/);
