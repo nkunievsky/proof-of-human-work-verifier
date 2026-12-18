@@ -100,14 +100,24 @@ export async function checkReceiptProof(proof,values) {
 export async function checkReceiptBatchProof(proof,values) {
   return checkFixedProof(proof,values,'receipt-batch','3d6ca16ddd274d3b5b6f86a4f1d474c2540c5397cb55bfdd2f3495027be65d27');
 }
-export async function checkScopedProof(proof,values) {
+export async function checkScopedProof(proof,values,width=8) {
+  if(width===60) return checkFixedProof(proof,values,'scoped-60','8405d2d7dd5f47f777e86a00d365f727c424a45752dcf39be66bd71785b2ca09');
+  if(width===30) return checkFixedProof(proof,values,'scoped-30','e4b6775ddfe99e738f396916d824d69dabff56982d112074e2cf4791ef2d7435');
+  if(width!==8) throw Error('Invalid scoped proof width');
   return checkFixedProof(proof,values,'scoped','2be35b5e7af90f06dc1369c6b9e078b965d4babae8488c0a64e7e8a618c5ff38');
 }
-async function checkFixedProof(proof,values,name,expected) {
+const pinnedKeys = new Map();
+async function fixedKey(name,expected) {
+  if (pinnedKeys.has(expected)) return pinnedKeys.get(expected);
   const url=new URL('../circuits/'+name+'.key',import.meta.url);
   const key=await bytes(url);
   const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',key)),b=>b.toString(16).padStart(2,'0')).join('');
   if (fingerprint!==expected) throw Error('Invalid installed proof verification key');
+  pinnedKeys.set(expected,key);
+  return key;
+}
+async function checkFixedProof(proof,values,name,expected) {
+  const key=await fixedKey(name,expected);
   const call=await (engine??=initialize());
   await loadCRS(call,131072);
   const raw=binary(proof);

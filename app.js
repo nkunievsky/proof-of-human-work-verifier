@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=camera-040";
+import {defaultTrust} from "./verify.js?v=nullifiers-041";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -207,7 +207,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=camera-040",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=nullifiers-041",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);

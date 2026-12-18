@@ -12,6 +12,12 @@ The reader checks the registry signature, required camera evidence and proofs un
 
 The verifier checks the signed chain and timestamps for all accepted camera windows. Short exports from 0.7.40 can limit face proofs to windows with credited seconds. The verifier reconstructs this set from each device's time checkpoints and checks an additional complete window if needed for partial minutes. Long sampled histories still require a verified delay puzzle. Older exhaustive certificates require proofs for every accepted window.
 
+### Checking second allocations
+
+Starting with extension 0.7.41, a timestamped checkpoint can use one proof for up to 60 credited seconds. Each second retains its own marker for overlap comparisons. The verifier checks the recording credential, timestamp, marker order and proof. It selects the verification key for 8, 30 or 60 seconds and checks the key's SHA-256 fingerprint. Older certificates that split a checkpoint into blocks of eight seconds remain supported.
+
+For offline verification, keep `circuits/scoped.key`, `circuits/scoped-30.key` and `circuits/scoped-60.key` with the matching verifier scripts.
+
 ### Private activity in 0.7.39
 
 For the new Mac profile, the verifier checks the timestamps covering the activity commitments, reconstructs the window schedule, and verifies the private HMM calculation using the reader’s pinned verification key. The result distinguishes recording-time commitments from earlier activity proofs. A valid proof establishes the score for those counts. Input origin, attention and research relevance remain outside this check. The verifier receives no private count vectors.

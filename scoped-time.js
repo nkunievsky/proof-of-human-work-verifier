@@ -1,6 +1,6 @@
 import {proofText} from "./proof-objects.js";
-import {canonical} from './verify.js?v=activity-039';
-import {checkScopedProof} from './continuity/honk.js?v=activity-039';
+import {canonical} from './verify.js?v=nullifiers-041';
+import {checkScopedProof} from './continuity/honk.js?v=nullifiers-041';
 import {checkPrivateTime, isPrivateTime} from "./private-time.mjs";
 import {macPolicy,macModel} from "./mac-activity.js";
 const encoder = new TextEncoder();
@@ -25,8 +25,10 @@ export async function checkScopedTime(body,issuer,pins,credentials,objects) {
   let pos=0, previous=-1;
   for(const b of report.checkpoints) {
     const {minute,count,recording_commitment}=b;
+    const width = Object.hasOwn(b,'proof_width') ? b.proof_width : 8;
+    if (Object.hasOwn(b,'proof_width') && (count<=8 || width!==(count<=30 ? 30 : 60))) fail();
     if (!Number.isInteger(minute)||minute<0||minute>=2**32||minute<previous||!Number.isInteger(count)||count<1||count>60||
-        count+pos>body.nullifiers.length||!hashPattern.test(recording_commitment)||b.proofs.length!==Math.ceil(count/8)) fail();
+        count+pos>body.nullifiers.length||!hashPattern.test(recording_commitment)||!Array.isArray(b.proofs)||b.proofs.length!==Math.ceil(count/width)) fail();
     previous=minute;
     const markers=body.nullifiers.slice(pos,pos+count);
     const policy=Object.hasOwn(b,'policy') ? b.policy : report.policy;
@@ -39,11 +41,11 @@ export async function checkScopedTime(body,issuer,pins,credentials,objects) {
     const issued=Math.floor(await cameraTimestamp(encoder.encode(canonical(entry)),b,authority)/1000);
     const delta=issued-minute*60;
     if (!Number.isSafeInteger(delta)||delta<1||delta>75) fail();
-    for(let i=0;i<count;i+=8) {
-      const block=markers.slice(i,i+8);
+    for(let i=0;i<count;i+=width) {
+      const block=markers.slice(i,i+width);
       const words=block.flatMap(h=>h.match(/.{16}/g).map(x=>BigInt('0x'+x)));
-      while(words.length<32) words.push(0n);
-      await checkScopedProof(await proofText(b.proofs[i/8],objects),[...id.match(/../g).map(x=>parseInt(x,16)),minute,Math.min(59,delta-1),block.length,...words]);
+      while(words.length<4*width) words.push(0n);
+      await checkScopedProof(await proofText(b.proofs[i/width],objects),[...id.match(/../g).map(x=>parseInt(x,16)),minute,Math.min(59,delta-1),block.length,...words],width);
     }
     pos+=count;
   }

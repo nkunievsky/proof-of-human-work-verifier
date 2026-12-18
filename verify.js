@@ -132,10 +132,13 @@ async function swellEvidence(body,e,submit,objects) {
     e.proofs.length===Math.ceil(modes.length/16),"Invalid SWELL estimate or incomplete proofs.");
   const scope=[e.model,body.registry_id,body.work_id,body.allocation_id,body.pdf_sha256,
     isPrivateTime(body.scoped_time?.policy) ? body.scoped_time.order_commitment : await hashObject(body.nullifiers),e.runs,ms];
+  // Hash the shared canonical bytes once, then append each chunk index.
+  const {sha256}=await import("./engine.bundle.js");
+  const prefix=sha256.create().update(text.encode(canonical(scope).slice(0,-1)+","));
   for(let j=0;j<e.proofs.length;j++) {
     const p=e.proofs[j],i=16*j,stop=Math.min(i+16,modes.length);
     check(!j || p.left===e.proofs[j-1].right,"Disconnected SWELL proof chunks.");
-    const hashes=[await hashObject([...scope,i]),p.commitment,p.left,p.right];
+    const hashes=[hex(prefix.clone().update(text.encode(i+"]")).digest()),p.commitment,p.left,p.right];
     check(hashes.every(h=>typeof h==="string" && digestPattern.test(h)),"Invalid SWELL commitment.");
     const block=modes.slice(i,stop);
     while(block.length<16) block.push(3);
@@ -295,7 +298,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   if (p.visible_abstract) check(p.visible_abstract.policy === "poppler-cropbox-2000-tesseract-eng-page1-v1","Unknown visible abstract policy.");
   const seen = new Set();
   markers(p,seen);
-  const {checkScopedTime} = await import("./scoped-time.js?v=activity-039");
+  const {checkScopedTime} = await import("./scoped-time.js?v=nullifiers-041");
   const sampledTime = p.scoped_time?.policy===sampledTimePolicy ? p.scoped_time.audit.openings.length : null;
   let scoped = await checkScopedTime(p,trust.public_key,trust.scoped_credentials,credentials,sourceFor(p));
   check(seen.size || p.team,"The certificate has no time allocation.");
@@ -340,7 +343,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   async function submit(kind,proof,expected) {
     if (kind==="macSwell") {
       progress("Checking private activity against recording commitments…");
-      const {checkMacSwellProof}=await import("./continuity/honk.js?v=activity-039");
+      const {checkMacSwellProof}=await import("./continuity/honk.js?v=nullifiers-041");
       await checkMacSwellProof(proof,expected);
       counts.mac=(counts.mac || 0)+1;
       counts.engagement++;
@@ -348,7 +351,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
     }
     if (kind==="swell") {
       progress("Checking private SWELL activity proof…");
-      const {checkSwellProof}=await import("./continuity/honk.js?v=activity-039");
+      const {checkSwellProof}=await import("./continuity/honk.js?v=nullifiers-041");
       await checkSwellProof(proof,expected); counts.engagement++; return;
     }
     progress("Checking "+kind+" proof "+(counts[kind]+1)+"…");
