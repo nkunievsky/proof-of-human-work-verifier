@@ -1,7 +1,8 @@
 import {proofText} from "./proof-objects.js";
-import {canonical} from './verify.js';
-import {checkScopedProof} from './continuity/honk.js';
+import {canonical} from './verify.js?v=activity-039';
+import {checkScopedProof} from './continuity/honk.js?v=activity-039';
 import {checkPrivateTime, isPrivateTime} from "./private-time.mjs";
+import {macPolicy,macModel} from "./mac-activity.js";
 const encoder = new TextEncoder();
 const hashPattern = /^[0-9a-f]{64}$/;
 const legacy = 'utc-second-sha256-freetsa-honk-v1';
@@ -10,12 +11,13 @@ const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest(
 export async function checkScopedTime(body,issuer,pins,credentials,objects) {
   const report=body.scoped_time;
   const fail=()=>{throw Error('Missing or invalid timestamped second proof or recording credential.');};
+  if ((report?.policy===macPolicy)!==(body.engagement?.model===macModel)) fail();
   if (report===undefined) {
     if (pins?.[issuer] && body.credited_seconds) fail();
     return 0;
   }
   const id=report?.credential;
-  if ((![legacy,current].includes(report?.policy) && !isPrivateTime(report?.policy)) || !hashPattern.test(id) ||
+  if ((![legacy,current,macPolicy].includes(report?.policy) && !isPrivateTime(report?.policy)) || !hashPattern.test(id) ||
       (pins?.[issuer]!==undefined && pins[issuer]!==id) || (credentials.has(issuer) && credentials.get(issuer)!==id)) fail();
   credentials.set(issuer,id);
   if (isPrivateTime(report.policy)) return checkPrivateTime(body,issuer,canonical);
@@ -33,6 +35,7 @@ export async function checkScopedTime(body,issuer,pins,credentials,objects) {
         (policy===legacy && authority!=='freetsa') || !['freetsa','opentsa'].includes(authority)) fail();
     const entry={policy,credential:id,issuer,work:body.work_id,minute,recording_commitment,
                  markers_sha256:await sha(encoder.encode(canonical(markers)))};
+    if (policy===macPolicy) Object.assign(entry,{activity_model:macModel,activity:b.activity});
     const issued=Math.floor(await cameraTimestamp(encoder.encode(canonical(entry)),b,authority)/1000);
     const delta=issued-minute*60;
     if (!Number.isSafeInteger(delta)||delta<1||delta>75) fail();

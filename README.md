@@ -2,11 +2,15 @@
 
 [**Verify a certificate**](https://nkunievsky.github.io/proof-of-human-work-verifier/) · [**Compare two allocations**](https://nkunievsky.github.io/proof-of-human-work-verifier/#compare) · [**Install the VS Code extension**](https://github.com/nkunievsky/proof-of-human-work-vscode)
 
-This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 exports one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
+This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 and later export one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
 
 ## Verify one edition
 
 The reader checks the registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
+
+### Private activity in 0.7.39
+
+For the new Mac profile, the verifier checks the timestamps covering the activity commitments, reconstructs the window schedule, and verifies the private HMM calculation using the reader’s pinned verification key. The result distinguishes recording-time commitments from earlier activity proofs. A valid proof establishes the score for those counts. Input origin, attention and research relevance remain outside this check. The verifier receives no private count vectors.
 
 ## Compare two histories
 

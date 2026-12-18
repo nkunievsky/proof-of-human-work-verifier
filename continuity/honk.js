@@ -85,6 +85,9 @@ export async function checkHonk(source,proof,hashes,progress) {
 }
 
 // The verification key shipped with this reader fixes the complete SWELL circuit.
+export async function checkMacSwellProof(proof, values) {
+  return checkFixedProof(proof,values,'mac-swell','381bc922e281af01bfcbb9c8bfa8257f4f6719bc253eb0d593d09838b755c98a');
+}
 export async function checkSwellProof(proof, values) {
   return checkFixedProof(proof,values,'swell','f2d9cac4f712c14344d28cd944278100962ee82daabbc36a0fad3f5579d16354');
 }

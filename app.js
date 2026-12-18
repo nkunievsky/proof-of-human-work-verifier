@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=portable-1";
+import {defaultTrust} from "./verify.js?v=activity-039";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -169,6 +169,9 @@ function show(r,custom,trust) {
   const proofs = [];
   if (r.scoped) proofs.push("Timestamp and marker proofs covering "+r.scoped+" seconds");
   if (r.counts.activity) proofs.push(r.counts.activity+" activity proof"+(r.counts.activity===1?"":"s"));
+  if (r.counts.mac) row("Activity evidence",r.counts.mac===r.counts.engagement
+    ? "Mac input counts committed during recording" : "Mixed recording and legacy activity proofs");
+  else if (r.counts.engagement) row("Activity evidence","Legacy activity proof without a recording-time input commitment");
   if (r.counts.engagement) proofs.push(r.counts.engagement+" engagement proof"+(r.counts.engagement===1?"":"s"));
   if (r.counts.camera) proofs.push(r.counts.camera+" camera proof"+(r.counts.camera===1?"":"s"));
   row(chained ? "Current edition zero-knowledge proofs" : "Zero-knowledge proofs",
@@ -202,7 +205,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=portable-1",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=activity-039",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);

@@ -105,11 +105,20 @@ function estimate(runs, evidence) {
   const ms = sum*1000, floor = Math.floor(ms);
   return ms-floor === 0.5 ? floor+(floor%2) : Math.round(ms);
 }
+import {macModel,macPlan,appendMacInputs} from "./mac-activity.js";
 const swellModel="swell-joint-pln-30s-5pct-editor-proxy-v1";
 async function swellEvidence(body,e,submit,objects) {
   const modes=[];
-  let end=0, starts=0;
-  for (const [pos,n,hard] of e.runs) {
+  let end=0, starts=0, covered=0;
+  const anchors=e.model===macModel ? macPlan(body) : null;
+  if (anchors) {
+    for (const [,duration,mode] of e.runs) {
+      modes.push(mode);
+      covered+=duration;
+      if (mode===1) starts++;
+    }
+  } else for (const [pos,n,hard] of e.runs) {
+    covered+=30*n;
     check(integer(pos) && integer(n) && n>0 && typeof hard==="boolean" && pos>=end &&
       pos+30*n<=body.credited_seconds,"Invalid SWELL coverage.");
     end=pos+30*n;
@@ -118,10 +127,10 @@ async function swellEvidence(body,e,submit,objects) {
     for(let i=1;i<n;i++) modes.push(0);
   }
   const ms=e.estimated_active_ms;
-  check(e.modeled_seconds===30*modes.length && e.session_starts===starts &&
-    (modes.length ? integer(ms) && ms<=30000*modes.length : ms===null) &&
+  check(e.modeled_seconds===covered && e.session_starts===starts &&
+    (modes.length ? integer(ms) && ms<=1000*covered && (!anchors || ms%1000===0) : ms===null) &&
     e.proofs.length===Math.ceil(modes.length/16),"Invalid SWELL estimate or incomplete proofs.");
-  const scope=[swellModel,body.registry_id,body.work_id,body.allocation_id,body.pdf_sha256,
+  const scope=[e.model,body.registry_id,body.work_id,body.allocation_id,body.pdf_sha256,
     isPrivateTime(body.scoped_time?.policy) ? body.scoped_time.order_commitment : await hashObject(body.nullifiers),e.runs,ms];
   for(let j=0;j<e.proofs.length;j++) {
     const p=e.proofs[j],i=16*j,stop=Math.min(i+16,modes.length);
@@ -130,8 +139,10 @@ async function swellEvidence(body,e,submit,objects) {
     check(hashes.every(h=>typeof h==="string" && digestPattern.test(h)),"Invalid SWELL commitment.");
     const block=modes.slice(i,stop);
     while(block.length<16) block.push(3);
-    await submit("swell",await proofText(p.proof,objects),[...hashes.flatMap(h=>h.match(/../g).map(b=>parseInt(b,16))),
-      ...block,Number(modes[stop]===0),Number(i===0),Number(stop===modes.length),stop===modes.length?ms:0]);
+    const values=[...hashes.flatMap(h=>h.match(/../g).map(b=>parseInt(b,16))),
+      ...block,Number(modes[stop]===0),Number(i===0),Number(stop===modes.length),stop===modes.length?ms:0];
+    if (anchors) appendMacInputs(values,e.runs,anchors,i,stop);
+    await submit(anchors?"macSwell":"swell",await proofText(p.proof,objects),values);
   }
   return {modeled:e.modeled_seconds,active:ms};
 }
@@ -151,7 +162,7 @@ async function evidence(body, submit, objects) {
   }
   const e = body.engagement;
   if (e === undefined) return {modeled:0,active:null};
-  if (e.model===swellModel) return swellEvidence(body,e,submit,objects);
+  if (e.model===swellModel || e.model===macModel) return swellEvidence(body,e,submit,objects);
   check(e.model === model && e.calibration === policy.calibration && Array.isArray(e.runs) && Array.isArray(e.classes) &&
     Array.isArray(e.positions) && Array.isArray(e.proofs) && e.positions.length === e.classes.length &&
     e.proofs.length === Math.ceil(e.classes.length/32),"Unrecognized or incomplete engagement model.");
@@ -284,7 +295,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   if (p.visible_abstract) check(p.visible_abstract.policy === "poppler-cropbox-2000-tesseract-eng-page1-v1","Unknown visible abstract policy.");
   const seen = new Set();
   markers(p,seen);
-  const {checkScopedTime} = await import("./scoped-time.js");
+  const {checkScopedTime} = await import("./scoped-time.js?v=activity-039");
   const sampledTime = p.scoped_time?.policy===sampledTimePolicy ? p.scoped_time.audit.openings.length : null;
   let scoped = await checkScopedTime(p,trust.public_key,trust.scoped_credentials,credentials,sourceFor(p));
   check(seen.size || p.team,"The certificate has no time allocation.");
@@ -321,9 +332,17 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
     }
   }
   async function submit(kind,proof,expected) {
+    if (kind==="macSwell") {
+      progress("Checking private activity against recording commitments…");
+      const {checkMacSwellProof}=await import("./continuity/honk.js?v=activity-039");
+      await checkMacSwellProof(proof,expected);
+      counts.mac=(counts.mac || 0)+1;
+      counts.engagement++;
+      return;
+    }
     if (kind==="swell") {
       progress("Checking private SWELL activity proof…");
-      const {checkSwellProof}=await import("./continuity/honk.js");
+      const {checkSwellProof}=await import("./continuity/honk.js?v=activity-039");
       await checkSwellProof(proof,expected); counts.engagement++; return;
     }
     progress("Checking "+kind+" proof "+(counts[kind]+1)+"…");
