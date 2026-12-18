@@ -8,6 +8,10 @@ This repository hosts the public browser verifier for Proof of Human Work. It ru
 
 The reader checks the registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
 
+### Camera evidence
+
+The verifier checks the signed chain and timestamps for all accepted camera windows. Short exports from 0.7.40 can limit face proofs to windows with credited seconds. The verifier reconstructs this set from each device's time checkpoints and checks an additional complete window if needed for partial minutes. Long sampled histories still require a verified delay puzzle. Older exhaustive certificates require proofs for every accepted window.
+
 ### Private activity in 0.7.39
 
 For the new Mac profile, the verifier checks the timestamps covering the activity commitments, reconstructs the window schedule, and verifies the private HMM calculation using the reader’s pinned verification key. The result distinguishes recording-time commitments from earlier activity proofs. A valid proof establishes the score for those counts. Input origin, attention and research relevance remain outside this check. The verifier receives no private count vectors.

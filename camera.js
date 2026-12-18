@@ -1,5 +1,5 @@
 import {proofText} from "./proof-objects.js";
-import {canonical} from "./verify.js";
+import {canonical} from "./verify.js?v=camera-040";
 
 import {verifyMapReceipt, cameraModule, mapPolicy, compactPolicy} from "./map-receipt.mjs";
 const verifiers = new Map();
@@ -78,11 +78,31 @@ export function sampledCameraPopulation(report) {
 
 const drawPolicy = "pp-camera-minute-draw-chiavdf-150m-1pct-95-v1";
 
-export async function requiredCameraMinutes(report,work,credential,ordered,complete) {
-  const draw = report.sampling;
-  if (report.scope !== isolatedCameraScope || !draw || Object.keys(draw).sort().join() !== "credits,policy,puzzle" ||
-      draw.policy !== drawPolicy || !Array.isArray(draw.credits) || !draw.credits.length) fail();
+function withAnchor(chosen,slots,complete) {
+  if (![...chosen].some(m=>complete.has(m))) {
+    const anchor = slots.find(m=>complete.has(m));
+    if (anchor === undefined) fail();
+    chosen.add(anchor);
+  }
+  return chosen;
+}
+
+export async function requiredCameraMinutes(report,work,credential,ordered,complete,checkpoints) {
+  if (report.scope !== isolatedCameraScope) fail();
   const slots = report.slots.map(s => s.entry.body.minute);
+  if (Object.hasOwn(report,"proof_scope")) {
+    if (report.proof_scope !== "credited-camera-windows-v1" || Object.hasOwn(report,"sampling") ||
+        !Array.isArray(checkpoints) || !checkpoints.length) fail();
+    // Derive the required proofs from this device's time ledger, including split batches.
+    const credited = new Set(checkpoints.map(b=>b.minute));
+    const chosen = new Set(slots.filter(m=>credited.has(m)));
+    const {sampleSize} = await import("./sampled-time.js");
+    if (chosen.size && chosen.size-sampleSize(chosen.size) >= 5) fail();
+    return withAnchor(chosen,slots,complete);
+  }
+  const draw = report.sampling;
+  if (!draw || Object.keys(draw).sort().join() !== "credits,policy,puzzle" ||
+      draw.policy !== drawPolicy || !Array.isArray(draw.credits) || !draw.credits.length) fail();
   const supported = new Set(slots), pool = [];
   let prior = -1;
   for (const pair of draw.credits) {
@@ -100,23 +120,18 @@ export async function requiredCameraMinutes(report,work,credential,ordered,compl
   const challenge = await hash([drawPolicy,work,credential,report.policy,report.scope,report.runs,tip,lastStamp,
     slots,report.excluded.map(g=>[g.minute,g.reason]),draw.credits]);
   const positions = await samplePositions(n,await checkedSeed(raw(challenge),draw.puzzle),size);
-  const chosen = new Set(positions.map(i=>pool[i]));
-  if (![...chosen].some(m=>complete.has(m))) {
-    const anchor = slots.find(m=>complete.has(m));
-    if (anchor === undefined) fail();
-    chosen.add(anchor);
-  }
-  return chosen;
+  return withAnchor(new Set(positions.map(i=>pool[i])),slots,complete);
 }
 
-export async function verifyCamera(report,work,credential,signature,known,creditedSeconds,objects) {
+export async function verifyCamera(report,work,credential,signature,known,creditedSeconds,objects,checkpoints) {
   const isolated = report?.scope === isolatedCameraScope;
   if ((!isolated && report?.scope !== "disclosed-history-only") ||
       (isolated ? ![mapPolicy,compactPolicy].includes(report.policy) : ![policy,mapPolicy].includes(report.policy)) ||
       !Array.isArray(report.runs) || !Array.isArray(report.slots) || !report.slots.length ||
       (!isolated && report.slots.length > 1440) || !hashPattern.test(credential)) fail();
   const {ordered,excluded,availableSeconds,complete} = cameraSchedule(report,isolated);
-  const chosen = Object.hasOwn(report,"sampling") ? await requiredCameraMinutes(report,work,credential,ordered,complete) : null;
+  const chosen = Object.hasOwn(report,"sampling") || Object.hasOwn(report,"proof_scope")
+    ? await requiredCameraMinutes(report,work,credential,ordered,complete,checkpoints) : null;
   const {cameraTimestamp,cameraProof} = await import("./engine.bundle.js");
   const seed = await sha(raw(credential));
   const key = await crypto.subtle.importKey("raw",raw(seed),{name:"HMAC",hash:"SHA-256"},false,["sign"]);

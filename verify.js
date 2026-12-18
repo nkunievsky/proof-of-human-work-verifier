@@ -1,5 +1,5 @@
 import {proofText} from "./proof-objects.js";
-import {isolatedCameraScope,isolatedCameraRequirement} from './camera.js';
+import {isolatedCameraScope,isolatedCameraRequirement} from './camera.js?v=camera-040';
 import {isPrivateTime,sampledTimePolicy} from './private-time.mjs';
 import { singleFacePad, padPolicy, policy, model } from "./policies.js";
 
@@ -308,27 +308,33 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
       "Camera audit scope differs from this edition's declared policy.");
   }
   const counts = {activity:0,engagement:0,camera:0};
-  async function countCameraDraw(report) {
+  async function countCameraCoverage(report) {
+    if (Object.hasOwn(report,"proof_scope")) {
+      const skipped = report.slots.filter(slot=>!Object.hasOwn(slot,"proof")).length;
+      counts.uncreditedCameraWindowsSkipped = (counts.uncreditedCameraWindowsSkipped ?? 0) + skipped;
+    }
     if (!Object.hasOwn(report,"sampling")) return;
-    const {sampledCameraPopulation} = await import("./camera.js");
+    const {sampledCameraPopulation} = await import("./camera.js?v=camera-040");
     const {sampleSize} = await import("./sampled-time.js");
     const n = sampledCameraPopulation(report);
     counts.cameraSampledPopulation = (counts.cameraSampledPopulation ?? 0) + n;
     counts.cameraDrawn = (counts.cameraDrawn ?? 0) + sampleSize(n);
   }
   if (p.camera_audit !== undefined) {
-    const {verifyCamera} = await import("./camera.js");
+    const {verifyCamera} = await import("./camera.js?v=camera-040");
     const known = cameraSlots;
     counts.cameraPolicy = p.camera_audit.policy;
     counts.cameraCheckpoints = p.camera_audit.slots.length;
     counts.excludedCameraMinutes = p.camera_audit.scope === isolatedCameraScope ? p.camera_audit.excluded.length : 0;
-    counts.camera = await verifyCamera(p.camera_audit,p.work_id,trust.public_key,signature,known,p.credited_seconds,sourceFor(p));
-    await countCameraDraw(p.camera_audit);
+    counts.camera = await verifyCamera(p.camera_audit,p.work_id,trust.public_key,signature,known,
+      p.credited_seconds,sourceFor(p),p.scoped_time?.checkpoints);
+    await countCameraCoverage(p.camera_audit);
     for (const other of histories) {
       check(other?.payload?.registry_id === trust.registry_id,"Camera comparison uses a different registry.");
       await signature(trust.public_key,other.signature,other.payload);
       checkCameraMinutes(other.payload,other.payload.camera_requirement);
-      await verifyCamera(other.payload.camera_audit,other.payload.work_id,trust.public_key,signature,known,other.payload.credited_seconds,historyObjects instanceof Map ? historyObjects.get(other) : historyObjects);
+      await verifyCamera(other.payload.camera_audit,other.payload.work_id,trust.public_key,signature,known,
+        other.payload.credited_seconds,historyObjects instanceof Map ? historyObjects.get(other) : historyObjects,other.payload.scoped_time?.checkpoints);
     }
   }
   async function submit(kind,proof,expected) {
@@ -370,11 +376,12 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
       await signature(issuer.public_key,env.signature,b);
       keys.add(issuer.public_key); registries.add(issuer.registry_id);
       if ("camera_audit" in b) {
-        const {verifyCamera} = await import("./camera.js");
-        const windows = await verifyCamera(b.camera_audit,b.work_id,issuer.public_key,signature,cameraSlots,b.credited_seconds,sourceFor(b));
+        const {verifyCamera} = await import("./camera.js?v=camera-040");
+        const windows = await verifyCamera(b.camera_audit,b.work_id,issuer.public_key,signature,cameraSlots,
+          b.credited_seconds,sourceFor(b),b.scoped_time?.checkpoints);
         counts.camera += windows;
         counts.cameraCheckpoints = (counts.cameraCheckpoints ?? 0) + b.camera_audit.slots.length;
-        await countCameraDraw(b.camera_audit);
+        await countCameraCoverage(b.camera_audit);
         if (b.camera_audit.scope === isolatedCameraScope) counts.excludedCameraMinutes = (counts.excludedCameraMinutes ?? 0) + b.camera_audit.excluded.length;
         counts.cameraPolicy ??= b.camera_audit.policy;
         auditedDevices += Number(b.credited_seconds > 0 && windows > 0);

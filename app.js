@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=activity-039";
+import {defaultTrust} from "./verify.js?v=camera-040";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -161,6 +161,8 @@ function show(r,custom,trust) {
   }
   row(r.history?.links.length ? "Current edition recorded time" : "Registry-attested presence",duration(r.recorded*1000)+(r.team ? " across contributing devices" : ""));
   row(chained ? "Current edition timestamped windows" : "Timestamped camera windows verified",String(r.counts.cameraCheckpoints ?? r.counts.camera));
+  if (r.counts.uncreditedCameraWindowsSkipped) row("Camera proof coverage",
+    "Verified checkpoints and timestamps for "+r.counts.uncreditedCameraWindowsSkipped+" zero-credit windows without face proofs.");
   if (r.counts.cameraDrawn) row("Current edition camera audit",r.counts.cameraDrawn+" of "+r.counts.cameraSampledPopulation+" eligible minutes randomly selected across sampled devices · delay puzzles verified");
   if (r.counts.excludedCameraMinutes) row("Excluded camera minutes in this edition",String(r.counts.excludedCameraMinutes)+" · zero credited seconds");
   row("Contributing devices with verified samples",r.auditedDevices+" of "+r.devices);
@@ -205,7 +207,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=activity-039",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=camera-040",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);
