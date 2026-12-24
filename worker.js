@@ -1,6 +1,6 @@
 self.onmessage = async ({data}) => {
   try {
-    const {verify,signature} = await import("./verify.js?v=nullifiers-041");
+    const {verify,signature} = await import("./verify.js?v=calendar-046");
     const {proofSource} = await import("./proof-objects.js");
     const {readTransport} = await import("./portable.js");
     const localObjects = proofSource(data.proofFiles);

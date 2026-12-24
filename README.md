@@ -10,7 +10,21 @@ The reader checks the registry signature, required camera evidence and proofs un
 
 ### Camera evidence
 
-The verifier checks the signed chain and timestamps for all accepted camera windows. Short exports from 0.7.40 can limit face proofs to windows with credited seconds. The verifier reconstructs this set from each device's time checkpoints and checks an additional complete window if needed for partial minutes. Long sampled histories still require a verified delay puzzle. Older exhaustive certificates require proofs for every accepted window.
+For earlier dated certificates, the verifier checks the signed chain and timestamps for all accepted camera windows. Short exports from 0.7.40 can limit face proofs to windows with credited seconds. The verifier reconstructs this set from each device's time checkpoints and checks an additional complete window if needed for partial minutes. Long sampled histories still require a verified delay puzzle. Older exhaustive certificates require proofs for every accepted window.
+
+### Checking private recording dates
+
+For the original private calendar policy the verifier reconstructs the ordered, undated record of credited seconds and camera checkpoints. It checks the older private guest or the newer pair of fixed-key proofs as required by each chunk. In the fast format the verifier checks Open TSA signatures against the signed digests directly. The proofs bind those digests to the exact hidden recording data and deadlines. An observer with the original timestamp token can recognize its signature.
+
+Keep `calendar-proof.js`, `circuits/calendar-time.wasm`, `circuits/calendar-camera.key` and `circuits/calendar-clock.key` alongside the rest of the offline reader. Older dated certificates retain their original disclosures.
+
+### Paired private audits in 0.7.46
+
+For each contributing device the reader checks a marker for every credited second. On long histories one delay proof determines separate samples of eligible camera windows and individual credited seconds. The reader replays both draws, checks the timestamp proofs for every selected row, verifies the required camera proofs and checks the remaining ledger proofs. Short histories can check both populations in full and skip the puzzle.
+
+The results distinguish direct timestamp coverage from overlap coverage. For each sampled population the draw targets at least 95% detection in one fixed attempt if at least 1% of entries would fail. A new attempt is possible at additional computational cost. The test does not establish who was in front of the camera. Recording minutes remain hidden. Relative work patterns, totals and stable markers remain visible.
+
+For offline checks keep `paired-audit.js`, `calendar-proof.js`, `circuits/calendar-ledger.key`, the other calendar keys and WebAssembly files with the reader.
 
 ### Checking second allocations
 

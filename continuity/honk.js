@@ -131,3 +131,13 @@ async function checkFixedProof(proof,values,name,expected) {
   if(call('CircuitVerify',{verification_key:key,public_inputs:inputs,proof:fields,settings}).verified!==true)
     throw Error('Private computation proof failed verification.');
 }
+
+export function checkCalendarProof(proof, values, kind) {
+  if (kind==="ledger") return checkFixedProof(proof,values,"calendar-ledger",
+    "9573132e017dd9b1bd1b2f936d21c0e869784b20d24887623710414031ced223");
+  if (kind==="clock") return checkFixedProof(proof,values,"calendar-clock",
+    "18793cb845bb400f49c122c9c156e6ba9572b57d3a03cb4af6a8be7c9b963c0d");
+  if (kind==="camera") return checkFixedProof(proof,values,"calendar-camera",
+    "510dc09a0674abb7ec829b2c1f25074d65fdde808f3db6fbe40c1148e687a2ea");
+  throw Error("Unknown calendar circuit.");
+}

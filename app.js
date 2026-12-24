@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=nullifiers-041";
+import {defaultTrust} from "./verify.js?v=calendar-046";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -153,6 +153,16 @@ function show(r,custom,trust) {
   }
   row("Seconds with private recording minutes",r.privateSeconds+" of "+r.history.total+(r.privateSeconds && r.privateSeconds<r.history.total ? " (mixed evidence across editions or contributors)" : ""));
   row("Seconds with directly checked timestamp evidence in history",r.scopedSeconds+" of "+r.history.total);
+  if (r.counts.pairedDevices) {
+    const c=r.counts;
+    row("Private time audit",c.pairedDirect+" of "+c.pairedSeconds+" seconds covered by directly verified timestamps"+
+      (c.pairedDraws?" · "+c.pairedDraws+" positions randomly drawn":" · exhaustive time check"));
+    row("Camera and time selection",c.pairedPuzzles?
+      c.pairedPuzzles+" verified delay puzzle"+(c.pairedPuzzles===1?"":"s")+" · all required proofs verified":
+      "All eligible windows and seconds checked · no puzzle required");
+    if (c.pairedPuzzles) row("Sampling guarantee","For each sampled population, a single fixed draw has at least a 95% chance of detecting errors affecting 1% or more of its entries.");
+    row("Overlap coverage","Every credited second in the paired audit has a verified marker. Compare certificates to check for reuse.");
+  }
   if(r.sampledTime!=null) row("Current edition time audit","Puzzle verified · "+r.sampledTime+" newly credited seconds sampled");
   if(r.history?.links.length) {
     row("Certified revision history",r.history.revisions+" editions · "+duration(r.history.total*1000)+" total");
@@ -160,7 +170,7 @@ function show(r,custom,trust) {
     row("Continuity verified",r.history.links.map((link,i)=>'Edition '+(r.history.revisions-i)+' · '+link.model+' · '+link.comparisons+' GitHub-witnessed comparison'+(link.comparisons===1?'':'s')).join('; '));
   }
   row(r.history?.links.length ? "Current edition recorded time" : "Registry-attested presence",duration(r.recorded*1000)+(r.team ? " across contributing devices" : ""));
-  row(chained ? "Current edition timestamped windows" : "Timestamped camera windows verified",String(r.counts.cameraCheckpoints ?? r.counts.camera));
+  row(chained ? "Current edition timestamped windows" : "Timestamped camera windows verified",String((r.counts.cameraCheckpoints ?? r.counts.camera)-(r.counts.uncheckedCamera??0)));
   if (r.counts.uncreditedCameraWindowsSkipped) row("Camera proof coverage",
     "Verified checkpoints and timestamps for "+r.counts.uncreditedCameraWindowsSkipped+" zero-credit windows without face proofs.");
   if (r.counts.cameraDrawn) row("Current edition camera audit",r.counts.cameraDrawn+" of "+r.counts.cameraSampledPopulation+" eligible minutes randomly selected across sampled devices · delay puzzles verified");
@@ -169,7 +179,8 @@ function show(r,custom,trust) {
   row("Estimated engagement",r.active === null ? "No modeled time in this certificate" : duration(r.active)+" across "+duration(r.modeled*1000)+" of modeled presence");
   if (r.counts.camera) row("What the sample proves",r.counts.cameraPolicy==="camera-minute-3-yunet-candidates-v1" ? "Each of three committed candidate lists in every proved window contains a qualifying YuNet face detection. Image capture, candidate extraction and liveness rely on the recorder." : r.counts.cameraPolicy==="camera-minute-3-yunet-output-maps-v1" ? "At least one qualifying face in each of three committed YuNet output maps per proved window. Image-to-map inference and liveness rely on the recorder. The proof does not identify the person." : "The private-pixel classifier ran on the three frames in each disclosed window.");
   const proofs = [];
-  if (r.scoped) proofs.push("Timestamp and marker proofs covering "+r.scoped+" seconds");
+  if (r.counts.pairedDevices) proofs.push("Verified overlap markers for all "+r.counts.pairedSeconds+" seconds in paired audits");
+  else if (r.scoped) proofs.push("Timestamp and marker proofs covering "+r.scoped+" seconds");
   if (r.counts.activity) proofs.push(r.counts.activity+" activity proof"+(r.counts.activity===1?"":"s"));
   if (r.counts.mac) row("Activity evidence",r.counts.mac===r.counts.engagement
     ? "Mac input counts committed during recording" : "Mixed recording and legacy activity proofs");
@@ -207,7 +218,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=nullifiers-041",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=calendar-046",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);

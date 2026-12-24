@@ -6,8 +6,10 @@ export function macPlan(body) {
   const anchors=[], runs=[];
   const fail=()=>{throw Error("Activity schedule differs from timestamped intervals.");};
   let offset=0, previous=null;
-  if(body.scoped_time?.policy!==macPolicy || body.engagement?.model!==macModel) fail();
-  for (const batch of body.scoped_time.checkpoints) {
+  const hidden=["private-calendar-mac-v1","private-calendar-paired-mac-v2"].includes(body.scoped_time?.policy);
+  if((!hidden && body.scoped_time?.policy!==macPolicy) || body.engagement?.model!==macModel) fail();
+  for (const [index,batch] of body.scoped_time.checkpoints.entries()) {
+    const minute=hidden?index:batch.minute;
     const start=offset;
     for (const item of batch.activity) {
       if (!Array.isArray(item) || item.length!==3) fail();
@@ -19,11 +21,11 @@ export function macPlan(body) {
       }
       if (!Number.isInteger(duration) || duration<1 || duration>30 || ![0,1,2].includes(mode) ||
           typeof anchor!=="string" || !/^[0-9a-f]{64}$/.test(anchor)) fail();
-      if (mode===0 && (previous===null || batch.minute>previous+1)) mode=2;
+      if (mode===0 && (previous===null || minute>previous+1)) mode=2;
       runs.push([offset,duration,mode]);
       anchors.push(anchor);
       offset+=duration;
-      previous=batch.minute;
+      previous=minute;
     }
     if (offset-start!==batch.count) fail();
   }

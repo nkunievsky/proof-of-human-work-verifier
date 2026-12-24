@@ -1,25 +1,32 @@
+import {pairedPolicy,coverage} from "./paired-audit.js";
+import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-046";
 import {proofText} from "./proof-objects.js";
-import {canonical} from './verify.js?v=nullifiers-041';
-import {checkScopedProof} from './continuity/honk.js?v=nullifiers-041';
+import {canonical} from './verify.js?v=calendar-046';
+import {checkScopedProof} from './continuity/honk.js?v=calendar-046';
 import {checkPrivateTime, isPrivateTime} from "./private-time.mjs";
-import {macPolicy,macModel} from "./mac-activity.js";
+import {macPolicy,macModel} from "./mac-activity.js?v=calendar-046";
 const encoder = new TextEncoder();
 const hashPattern = /^[0-9a-f]{64}$/;
 const legacy = 'utc-second-sha256-freetsa-honk-v1';
 const current = 'utc-second-sha256-rfc3161-honk-v2';
 const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-export async function checkScopedTime(body,issuer,pins,credentials,objects) {
+export async function checkScopedTime(body,issuer,pins,credentials,objects,known) {
   const report=body.scoped_time;
   const fail=()=>{throw Error('Missing or invalid timestamped second proof or recording credential.');};
-  if ((report?.policy===macPolicy)!==(body.engagement?.model===macModel)) fail();
+  const hidden=isCalendar(body);
+  if ((hidden || report?.policy===macPolicy)!==(body.engagement?.model===macModel)) fail();
   if (report===undefined) {
     if (pins?.[issuer] && body.credited_seconds) fail();
     return 0;
   }
   const id=report?.credential;
-  if ((![legacy,current,macPolicy].includes(report?.policy) && !isPrivateTime(report?.policy)) || !hashPattern.test(id) ||
+  if ((!hidden && ![legacy,current,macPolicy].includes(report?.policy) && !isPrivateTime(report?.policy)) || !hashPattern.test(id) ||
       (pins?.[issuer]!==undefined && pins[issuer]!==id) || (credentials.has(issuer) && credentials.get(issuer)!==id)) fail();
   credentials.set(issuer,id);
+  if (hidden) {
+    await verifyCalendar(body,issuer,objects,known);
+    return report.policy===pairedPolicy ? coverage(body).direct : body.credited_seconds;
+  }
   if (isPrivateTime(report.policy)) return checkPrivateTime(body,issuer,canonical);
   const {cameraTimestamp}=await import('./engine.bundle.js');
   let pos=0, previous=-1;

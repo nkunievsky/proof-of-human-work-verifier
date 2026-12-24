@@ -1,3 +1,5 @@
+import {pairedPolicy,coverage} from "./paired-audit.js";
+import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-046";
 import {proofText} from "./proof-objects.js";
 import {isolatedCameraScope,isolatedCameraRequirement} from './camera.js?v=camera-040';
 import {isPrivateTime,sampledTimePolicy} from './private-time.mjs';
@@ -105,7 +107,7 @@ function estimate(runs, evidence) {
   const ms = sum*1000, floor = Math.floor(ms);
   return ms-floor === 0.5 ? floor+(floor%2) : Math.round(ms);
 }
-import {macModel,macPlan,appendMacInputs} from "./mac-activity.js";
+import {macModel,macPlan,appendMacInputs} from "./mac-activity.js?v=calendar-046";
 const swellModel="swell-joint-pln-30s-5pct-editor-proxy-v1";
 async function swellEvidence(body,e,submit,objects) {
   const modes=[];
@@ -248,7 +250,7 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
       }
     }
     for (const part of [allocation,...(allocation.team?.contributions ?? []).map(e => e.body)]) {
-      if (isPrivateTime(part.scoped_time?.policy)) privateSeconds += part.credited_seconds;
+      if (isCalendar(part) || isPrivateTime(part.scoped_time?.policy)) privateSeconds += part.credited_seconds;
     }
     scopedSeconds += verified.scoped;
     latest ??= verified;
@@ -261,6 +263,10 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
   return {...latest,scopedSeconds,privateSeconds,edition,hash:p.pdf_sha256,cameraRequirementMet:audited,history:{revisions,total,links}};
 }
 export function checkCameraMinutes(part, editionRequirement) {
+  if (isCalendar(part)) {
+    check(editionRequirement===isolatedCameraRequirement, "Private camera evidence requires minute isolation.");
+    return;
+  }
   const batches = part.scoped_time?.checkpoints, runs = part.camera_audit?.runs;
   const isolated = part.camera_audit?.scope === isolatedCameraScope;
   if (editionRequirement === isolatedCameraRequirement && part.credited_seconds > 0)
@@ -294,24 +300,50 @@ export function checkCameraMinutes(part, editionRequirement) {
   }
 }
 async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSeconds,credentials,objects,historyObjects) {
-  const sourceFor = part => part.camera_audit?.scope === isolatedCameraScope ? objects : undefined;
+  const sourceFor = part => isCalendar(part) || part.camera_audit?.scope === isolatedCameraScope ? objects : undefined;
   if (p.visible_abstract) check(p.visible_abstract.policy === "poppler-cropbox-2000-tesseract-eng-page1-v1","Unknown visible abstract policy.");
   const seen = new Set();
   markers(p,seen);
-  const {checkScopedTime} = await import("./scoped-time.js?v=nullifiers-041");
+  const {checkScopedTime} = await import("./scoped-time.js?v=calendar-046");
   const sampledTime = p.scoped_time?.policy===sampledTimePolicy ? p.scoped_time.audit.openings.length : null;
-  let scoped = await checkScopedTime(p,trust.public_key,trust.scoped_credentials,credentials,sourceFor(p));
+  let scoped = await checkScopedTime(p,trust.public_key,trust.scoped_credentials,credentials,sourceFor(p),cameraSlots);
   check(seen.size || p.team,"The certificate has no time allocation.");
   check(!histories.length || p.camera_audit,"No primary camera history to compare.");
   if ("camera_requirement" in p) {
     check(["per-device-complete-minute-v1",isolatedCameraRequirement].includes(p.camera_requirement),"Unknown camera audit requirement.");
   }
   if (p.credited_seconds > 0) {
-    check((p.camera_requirement === isolatedCameraRequirement) === (p.camera_audit?.scope === isolatedCameraScope),
+    check((p.camera_requirement === isolatedCameraRequirement) === (isCalendar(p) || p.camera_audit?.scope === isolatedCameraScope),
       "Camera audit scope differs from this edition's declared policy.");
   }
   const counts = {activity:0,engagement:0,camera:0};
-  async function countCameraCoverage(report) {
+  async function countCameraCoverage(part) {
+    const report=part.camera_audit;
+    if (isCalendar(part)) {
+      const rows=part.scoped_time.checkpoints;
+      counts.excludedCameraMinutes=(counts.excludedCameraMinutes??0)+rows.filter(r=>r.kind>=2).length;
+      if (part.scoped_time.policy===pairedPolicy) {
+        const metrics=coverage(part);
+        counts.pairedDevices=(counts.pairedDevices??0)+1;
+        counts.pairedPuzzles=(counts.pairedPuzzles??0)+Number(part.scoped_time.audit.puzzle!==null);
+        counts.pairedSeconds=(counts.pairedSeconds??0)+part.credited_seconds;
+        counts.pairedDraws=(counts.pairedDraws??0)+metrics.timeDraws;
+        counts.pairedDirect=(counts.pairedDirect??0)+metrics.direct;
+        counts.uncheckedCamera=(counts.uncheckedCamera??0)+report.slots.length-metrics.windows;
+        if (metrics.cameraDraws) {
+          counts.cameraSampledPopulation=(counts.cameraSampledPopulation??0)+metrics.eligible;
+          counts.cameraDrawn=(counts.cameraDrawn??0)+metrics.cameraDraws;
+        }
+      } else if (report.sampling) {
+        const {sampleSize}=await import("./sampled-time.js");
+        const n=rows.filter(r=>r.kind===1 && r.count).length;
+        counts.cameraSampledPopulation=(counts.cameraSampledPopulation??0)+n;
+        counts.cameraDrawn=(counts.cameraDrawn??0)+sampleSize(n);
+      } else {
+        counts.uncreditedCameraWindowsSkipped=(counts.uncreditedCameraWindowsSkipped??0)+report.slots.filter(s=>!Object.hasOwn(s,"proof")).length;
+      }
+      return;
+    }
     if (Object.hasOwn(report,"proof_scope")) {
       const skipped = report.slots.filter(slot=>!Object.hasOwn(slot,"proof")).length;
       counts.uncreditedCameraWindowsSkipped = (counts.uncreditedCameraWindowsSkipped ?? 0) + skipped;
@@ -329,13 +361,20 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
     counts.cameraPolicy = p.camera_audit.policy;
     counts.cameraCheckpoints = p.camera_audit.slots.length;
     counts.excludedCameraMinutes = p.camera_audit.scope === isolatedCameraScope ? p.camera_audit.excluded.length : 0;
-    counts.camera = await verifyCamera(p.camera_audit,p.work_id,trust.public_key,signature,known,
+    counts.camera = isCalendar(p) ? p.camera_audit.slots.filter(s=>Object.hasOwn(s,"proof")).length : await verifyCamera(p.camera_audit,p.work_id,trust.public_key,signature,known,
       p.credited_seconds,sourceFor(p),p.scoped_time?.checkpoints);
-    await countCameraCoverage(p.camera_audit);
+    await countCameraCoverage(p);
     for (const other of histories) {
       check(other?.payload?.registry_id === trust.registry_id,"Camera comparison uses a different registry.");
       await signature(trust.public_key,other.signature,other.payload);
       checkCameraMinutes(other.payload,other.payload.camera_requirement);
+      if (isCalendar(other.payload)) {
+        const original=other.payload.continuity?.base_certificate?.payload ?? other.payload;
+        for (const k of ["registry_id","allocation_id","work_id","camera_audit","scoped_time","nullifiers","engagement","credited_seconds"])
+          check(same(other.payload[k],original[k]),"The linked publication changed its private recording.");
+        await verifyCalendar(original,trust.public_key,historyObjects instanceof Map ? historyObjects.get(other) : historyObjects,known);
+        continue;
+      }
       await verifyCamera(other.payload.camera_audit,other.payload.work_id,trust.public_key,signature,known,
         other.payload.credited_seconds,historyObjects instanceof Map ? historyObjects.get(other) : historyObjects,other.payload.scoped_time?.checkpoints);
     }
@@ -343,7 +382,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   async function submit(kind,proof,expected) {
     if (kind==="macSwell") {
       progress("Checking private activity against recording commitments…");
-      const {checkMacSwellProof}=await import("./continuity/honk.js?v=nullifiers-041");
+      const {checkMacSwellProof}=await import("./continuity/honk.js?v=calendar-046");
       await checkMacSwellProof(proof,expected);
       counts.mac=(counts.mac || 0)+1;
       counts.engagement++;
@@ -351,7 +390,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
     }
     if (kind==="swell") {
       progress("Checking private SWELL activity proof…");
-      const {checkSwellProof}=await import("./continuity/honk.js?v=nullifiers-041");
+      const {checkSwellProof}=await import("./continuity/honk.js?v=calendar-046");
       await checkSwellProof(proof,expected); counts.engagement++; return;
     }
     progress("Checking "+kind+" proof "+(counts[kind]+1)+"…");
@@ -380,16 +419,16 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
       keys.add(issuer.public_key); registries.add(issuer.registry_id);
       if ("camera_audit" in b) {
         const {verifyCamera} = await import("./camera.js?v=camera-040");
-        const windows = await verifyCamera(b.camera_audit,b.work_id,issuer.public_key,signature,cameraSlots,
+        const windows = isCalendar(b) ? b.camera_audit.slots.filter(s=>Object.hasOwn(s,"proof")).length : await verifyCamera(b.camera_audit,b.work_id,issuer.public_key,signature,cameraSlots,
           b.credited_seconds,sourceFor(b),b.scoped_time?.checkpoints);
         counts.camera += windows;
         counts.cameraCheckpoints = (counts.cameraCheckpoints ?? 0) + b.camera_audit.slots.length;
-        await countCameraCoverage(b.camera_audit);
+        await countCameraCoverage(b);
         if (b.camera_audit.scope === isolatedCameraScope) counts.excludedCameraMinutes = (counts.excludedCameraMinutes ?? 0) + b.camera_audit.excluded.length;
         counts.cameraPolicy ??= b.camera_audit.policy;
         auditedDevices += Number(b.credited_seconds > 0 && windows > 0);
       }
-      markers(b,seen); scoped += await checkScopedTime(b,issuer.public_key,trust.scoped_credentials,credentials,sourceFor(b)); liveness(b,false);
+      markers(b,seen); scoped += await checkScopedTime(b,issuer.public_key,trust.scoped_credentials,credentials,sourceFor(b),cameraSlots); liveness(b,false);
       const e = await evidence({...b,registry_id:issuer.registry_id,allocation_id:"team-contribution-v1",pdf_sha256:b.paper},submit,sourceFor(b));
       modeled += e.modeled;
       active = modeled ? (active ?? 0)+(e.active ?? 0) : null;
