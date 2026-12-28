@@ -1,3 +1,4 @@
+import {parseDocument} from "./certificate-layout.mjs";
 // A signed descriptor contains only a digest and a length. File and URL locations
 // come exclusively from the reader's selection. Read at most one object per call.
 const maxBytes = 8 * 1024 * 1024;
@@ -65,7 +66,7 @@ export async function proofText(value,source) {
 const pagedKind = "paper-presence-paged-certificate-v1";
 
 export async function openCertificate(bytes,trust,source,signature) {
-  const document = JSON.parse(decoder.decode(bytes));
+  const document = parseDocument(decoder.decode(bytes));
   if (document?.kind !== pagedKind) return document;
   const m = document.manifest;
   if (Object.keys(document).sort().join() !== "kind,manifest,signature" ||
@@ -90,7 +91,7 @@ export async function openCertificate(bytes,trust,source,signature) {
   if (Array.from(hash.digest(),b=>b.toString(16).padStart(2,"0")).join("") !== m.sha256)
     throw Error("Certificate pages differ from the signed digest.");
   text.push(decode.decode());
-  const inner = JSON.parse(text.join(""));
+  const inner = parseDocument(text.join(""));
   if (inner?.payload?.registry_id !== trust.registry_id) throw Error("Paged certificate registry differs from its issuer.");
   return inner;
 }

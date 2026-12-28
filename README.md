@@ -4,6 +4,22 @@
 
 This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 and later export one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
 
+## Reading certificate.json
+
+The PDF and one `certificate.json` travel together. In a new single-author export, expand `document.payload` to see three groups.
+
+| Group | What a reader finds |
+| --- | --- |
+| `layer_1` | Credited seconds, overlap markers (`nullifiers`), timestamp proofs, camera checks and the recorder’s passive liveness summary. |
+| `layer_2` | Estimated active time, modeled duration and proofs of the activity calculation. |
+| `layer_3` | Version history, the source commitment used for the comparison when available, and continuity evidence for a linked edition. An empty `history` means no earlier time was carried forward. |
+
+A camera slot describes one scheduled window. A proved compact window checks three committed sets of face candidates. The proof checks the detection rule on those candidates. The recorder supplies the candidate lists and the passive liveness assessment. Neither establishes who sat at the computer.
+
+The `objects` section holds the proof data, indexed by SHA-256 digest so a repeated proof can be stored once. Very large exports can also store signed index pages here. Keep the file intact, including its line breaks. The reader can then process one record at a time.
+
+The signed `evidence_layout` value `pohw-layers-v1` specifies the grouping. Before checking the signature, PDF binding or chain, the reader puts each permitted field back at its original level in the canonical payload and repeats this for grouped predecessor and base certificates. It rejects missing layers, duplicated fields and evidence in the wrong group. The portable file keeps the original proof and signature bytes. Earlier signed editions retain their original fields.
+
 ## Verify one edition
 
 The reader checks the registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
@@ -17,6 +33,16 @@ For earlier dated certificates, the verifier checks the signed chain and timesta
 For the original private calendar policy the verifier reconstructs the ordered, undated record of credited seconds and camera checkpoints. It checks the older private guest or the newer pair of fixed-key proofs as required by each chunk. In the fast format the verifier checks Open TSA signatures against the signed digests directly. The proofs bind those digests to the exact hidden recording data and deadlines. An observer with the original timestamp token can recognize its signature.
 
 Keep `calendar-proof.js`, `circuits/calendar-time.wasm`, `circuits/calendar-camera.key` and `circuits/calendar-clock.key` alongside the rest of the offline reader. Older dated certificates retain their original disclosures.
+
+### FreeTSA and Open TSA receipts in 0.7.50
+
+A full-coverage calendar record may use either authority for each camera or time checkpoint. For a row with a FreeTSA receipt, the reader checks the P-384 signature on the SHA-512 digest from the corresponding private proof. It verifies Open TSA receipts in the same row with the original RSA and SHA-256 checks. The authority keys and circuit fingerprints come from the reader. The original dated receipts remain private.
+
+Keep `freetsa.bundle.js`, `circuits/calendar-camera_free.key` and `circuits/calendar-clock_free.key` with the other reader assets for offline checks. Rebuild the P-384 module with `npm run bundle:freetsa` from `build/`. Source and lockfile pin `@noble/curves` 1.9.7. Its license and that of its hash dependency are in `continuity/licenses/`.
+
+### Full time coverage in 0.7.47
+
+For each contribution using `private-calendar-full-mac-v3`, the reader verifies all timestamped time batches, all overlap markers and every accepted camera checkpoint timestamp. Only the three-frame face checks are sampled. One delay proof determines the camera selection when sampling saves at least five checks. Short contributions check all eligible windows without a puzzle. The reader rejects marker-only rows in this profile and retains the original coverage rules for each older edition.
 
 ### Paired private audits in 0.7.46
 

@@ -135,6 +135,10 @@ async function checkFixedProof(proof,values,name,expected) {
 export function checkCalendarProof(proof, values, kind) {
   if (kind==="ledger") return checkFixedProof(proof,values,"calendar-ledger",
     "9573132e017dd9b1bd1b2f936d21c0e869784b20d24887623710414031ced223");
+  if (kind==="clock_free") return checkFixedProof(proof,values,"calendar-clock_free",
+    "982f3fcb37599b3f5eb0feb1b6e888baf6741bad56c55d79fe82bb75faefb8f0");
+  if (kind==="camera_free") return checkFixedProof(proof,values,"calendar-camera_free",
+    "32d61ff43aa2f99f24170a7f88e01452f6ddaa0abf4aee6983e69e4d2cb1144a");
   if (kind==="clock") return checkFixedProof(proof,values,"calendar-clock",
     "18793cb845bb400f49c122c9c156e6ba9572b57d3a03cb4af6a8be7c9b963c0d");
   if (kind==="camera") return checkFixedProof(proof,values,"calendar-camera",

@@ -1,6 +1,6 @@
 // The portable transport is valid JSON. Each evidence member occupies one line,
 // so local files can be indexed without materializing every proof in memory.
-import {openCertificate} from "./proof-objects.js";
+import {openCertificate} from "./proof-objects.js?v=layers-053";
 
 const header = '{"kind":"paper-presence-portable-v1",\n';
 const maxLine = 6 * 8 * 1024 * 1024 + 128;

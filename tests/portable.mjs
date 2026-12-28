@@ -20,3 +20,18 @@ const missing = await open(bundle(""));
 await assert.rejects(proofText(descriptor,missing.objects), /Missing/);
 await assert.rejects(open(bundle(record + "," + record)), /repeated/);
 await assert.rejects(open(new Blob([header, record])), /Incomplete/);
+
+// The grouped view must recover the exact signature input, even in mixed chains.
+const legacy={payload:{kind:"attendance-allocation-v1",abstract_proofs:[]},signature:"old"};
+const flat={kind:"attendance-allocation-v1",evidence_layout:"pohw-layers-v1",credited_seconds:1,
+  nullifiers:["sample"],validator_policy:{},passive_liveness:{},engagement:{},history:[],
+  continuity:{parent:legacy}};
+const grouped={kind:flat.kind,evidence_layout:flat.evidence_layout,
+  layer_1:{credited_seconds:1,nullifiers:flat.nullifiers,validator_policy:{},passive_liveness:{}},
+  layer_2:{engagement:{}},layer_3:{history:[],continuity:flat.continuity}};
+const file = payload => new Blob([header.replace('{"test":true}',JSON.stringify({payload})),record,"}}\n"]);
+assert.deepEqual((await open(file(grouped))).cert.payload,flat);
+for (const item of [flat,{...grouped,layer_1:null},{...grouped,credited_seconds:1},
+    {...grouped,layer_2:{engagement:{},credited_seconds:1}},
+    {...grouped,layer_4:{}},{...grouped,evidence_layout:"unknown"}])
+  await assert.rejects(open(file(item)), /layout/);

@@ -1,10 +1,10 @@
-import {pairedPolicy,coverage} from "./paired-audit.js";
-import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-046";
+import {pairedPolicy,coverage} from "./paired-audit.js?v=calendar-050";
+import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-050";
 import {proofText} from "./proof-objects.js";
-import {canonical} from './verify.js?v=calendar-046';
-import {checkScopedProof} from './continuity/honk.js?v=calendar-046';
+import {canonical} from './verify.js?v=calendar-050';
+import {checkScopedProof} from './continuity/honk.js?v=calendar-050';
 import {checkPrivateTime, isPrivateTime} from "./private-time.mjs";
-import {macPolicy,macModel} from "./mac-activity.js?v=calendar-046";
+import {macPolicy,macModel} from "./mac-activity.js?v=calendar-050";
 const encoder = new TextEncoder();
 const hashPattern = /^[0-9a-f]{64}$/;
 const legacy = 'utc-second-sha256-freetsa-honk-v1';

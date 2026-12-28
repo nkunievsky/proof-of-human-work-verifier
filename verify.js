@@ -1,5 +1,5 @@
-import {pairedPolicy,coverage} from "./paired-audit.js";
-import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-046";
+import {fullPolicy,pairedPolicy,coverage} from "./paired-audit.js?v=calendar-050";
+import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-050";
 import {proofText} from "./proof-objects.js";
 import {isolatedCameraScope,isolatedCameraRequirement} from './camera.js?v=camera-040';
 import {isPrivateTime,sampledTimePolicy} from './private-time.mjs';
@@ -107,7 +107,7 @@ function estimate(runs, evidence) {
   const ms = sum*1000, floor = Math.floor(ms);
   return ms-floor === 0.5 ? floor+(floor%2) : Math.round(ms);
 }
-import {macModel,macPlan,appendMacInputs} from "./mac-activity.js?v=calendar-046";
+import {macModel,macPlan,appendMacInputs} from "./mac-activity.js?v=calendar-050";
 const swellModel="swell-joint-pln-30s-5pct-editor-proxy-v1";
 async function swellEvidence(body,e,submit,objects) {
   const modes=[];
@@ -304,7 +304,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   if (p.visible_abstract) check(p.visible_abstract.policy === "poppler-cropbox-2000-tesseract-eng-page1-v1","Unknown visible abstract policy.");
   const seen = new Set();
   markers(p,seen);
-  const {checkScopedTime} = await import("./scoped-time.js?v=calendar-046");
+  const {checkScopedTime} = await import("./scoped-time.js?v=calendar-050");
   const sampledTime = p.scoped_time?.policy===sampledTimePolicy ? p.scoped_time.audit.openings.length : null;
   let scoped = await checkScopedTime(p,trust.public_key,trust.scoped_credentials,credentials,sourceFor(p),cameraSlots);
   check(seen.size || p.team,"The certificate has no time allocation.");
@@ -322,7 +322,8 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
     if (isCalendar(part)) {
       const rows=part.scoped_time.checkpoints;
       counts.excludedCameraMinutes=(counts.excludedCameraMinutes??0)+rows.filter(r=>r.kind>=2).length;
-      if (part.scoped_time.policy===pairedPolicy) {
+      if ([pairedPolicy,fullPolicy].includes(part.scoped_time.policy)) {
+        if (part.scoped_time.policy===fullPolicy) counts.fullDevices=(counts.fullDevices??0)+1;
         const metrics=coverage(part);
         counts.pairedDevices=(counts.pairedDevices??0)+1;
         counts.pairedPuzzles=(counts.pairedPuzzles??0)+Number(part.scoped_time.audit.puzzle!==null);
@@ -382,7 +383,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   async function submit(kind,proof,expected) {
     if (kind==="macSwell") {
       progress("Checking private activity against recording commitments…");
-      const {checkMacSwellProof}=await import("./continuity/honk.js?v=calendar-046");
+      const {checkMacSwellProof}=await import("./continuity/honk.js?v=calendar-050");
       await checkMacSwellProof(proof,expected);
       counts.mac=(counts.mac || 0)+1;
       counts.engagement++;
@@ -390,7 +391,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
     }
     if (kind==="swell") {
       progress("Checking private SWELL activity proof…");
-      const {checkSwellProof}=await import("./continuity/honk.js?v=calendar-046");
+      const {checkSwellProof}=await import("./continuity/honk.js?v=calendar-050");
       await checkSwellProof(proof,expected); counts.engagement++; return;
     }
     progress("Checking "+kind+" proof "+(counts[kind]+1)+"…");

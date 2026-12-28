@@ -2,8 +2,8 @@
 // Load only verifier modules distributed with the reader.
 import {proofText} from "./proof-objects.js";
 import {compactPolicy,verifyMapReceipt} from "./map-receipt.mjs";
-import {macModel} from "./mac-activity.js?v=calendar-046";
-import {pairedPolicy,ledgerMethod,pairedPlan} from "./paired-audit.js";
+import {macModel} from "./mac-activity.js?v=calendar-050";
+import {pairedPolicy,fullPolicy,ledgerMethod,pairedPlan} from "./paired-audit.js?v=calendar-050";
 export const calendarPolicy = "private-calendar-mac-v1";
 export const calendarScope = "calendar-private-isolation-v1";
 const zero = new Uint8Array(32), encoder = new TextEncoder(), modules = new Map();
@@ -25,7 +25,7 @@ function pack(parts) {
   return result;
 }
 export function isCalendar(p) {
-  const hidden=[calendarPolicy,pairedPolicy].includes(p.scoped_time?.policy);
+  const hidden=[calendarPolicy,pairedPolicy,fullPolicy].includes(p.scoped_time?.policy);
   check(hidden===(p.camera_audit?.scope===calendarScope));
   return hidden;
 }
@@ -58,13 +58,13 @@ export async function verifyCalendar(p,issuer,objects,known=new Map()) {
       for (const c of [parent.continuity?.parent,parent.continuity?.base_certificate]) if (c) todo.push(c.payload);
     }
   }
-  const paired=s.policy===pairedPolicy;
+  const full=s.policy===fullPolicy,paired=full || s.policy===pairedPolicy;
   exact(s,paired?"audit checkpoints chunks credential policy":"checkpoints chunks credential policy");
   if (paired) check(!Object.hasOwn(a,"sampling"));
   exact(a,Object.hasOwn(a,"sampling")?"policy sampling scope slots":"policy scope slots");
   const rows=s.checkpoints;
   check(Array.isArray(rows) && rows.length && Array.isArray(s.chunks));
-  const stride=paired||s.chunks.some(c=>c.method===fastMethod)?1:32;
+  const stride=paired||s.chunks.some(c=>isFast(c.method))?1:32;
   check(s.chunks.length===Math.ceil(rows.length/stride));
   check(Array.isArray(p.nullifiers) && p.nullifiers.length===p.credited_seconds && p.credited_seconds>0 &&
     new Set(p.nullifiers).size===p.credited_seconds);
@@ -75,9 +75,11 @@ export async function verifyCalendar(p,issuer,objects,known=new Map()) {
   const work=encode(p.work_id);
   let pos=0,left=zero,prevtip=zero;
   for (const [i,chunk] of s.chunks.entries()) {
+    check(full || chunk.method!==dualMethod);
     const ledger=chunk.method===ledgerMethod;
-    if (ledger) check(paired && !plan.required.has(i));
-    const binding=ledger?plan.prepared:paired?plan.challenge:legacy;
+    if (ledger) check(s.policy===pairedPolicy && !plan.required.has(i));
+    const prepared=ledger || (full && i!==plan.anchor && isFast(chunk.method));
+    const binding=prepared?plan.prepared:paired?plan.challenge:legacy;
     const start=pos;
     const group=rows.slice(stride*i,stride*(i+1));
     const parts=[encode("PoHW/calendar/v1"),raw(s.credential),raw(issuer),word(work.length),work,binding,left,word(group.length)];
@@ -118,14 +120,14 @@ export async function verifyCalendar(p,issuer,objects,known=new Map()) {
     const journal=await digest(pack(parts));
     if (ledger) {
       await verifyLedger(journal,chunk,p.work_id,issuer,s.credential,group[0],p.nullifiers.slice(start,pos),left,prevtip,objects);
-    } else if (chunk.method===fastMethod) {
+    } else if (isFast(chunk.method)) {
       if (paired) check(JSON.stringify(s.audit.receipts[i])===JSON.stringify([
         chunk.stamp?.signed_digest??null,chunk.batches.map(b=>[b.count,b.stamp.signed_digest])]));
       await verifyFast(journal,chunk,p.work_id,issuer,s.credential,group[0],p.nullifiers.slice(start,pos),left,prevtip,objects);
     } else {
       if (paired) check(s.audit.receipts[i]===null);
       exact(chunk,"end proof");
-      await receipt("calendar-time.wasm",journal,chunk.proof,objects,true);
+      await receipt("calendar-time.wasm?v=calendar-050",journal,chunk.proof,objects,true);
     }
     for (const row of group) if (row.camera.length) prevtip=raw(row.camera[1]);
     left=right;
@@ -158,11 +160,15 @@ export async function verifyCalendar(p,issuer,objects,known=new Map()) {
 // Keep the key and SHA-256 inputs reader-controlled. The author supplies only
 // the commitments, detached signatures and proofs, never a JSON template.
 import {checkTimestampSignature} from "./receipt-time.js";
-import {checkCalendarProof} from "./continuity/honk.js?v=calendar-046";
-import {macPolicy} from "./mac-activity.js?v=calendar-046";
-const fastMethod="noir-opentsa-v1";
+import {checkCalendarProof} from "./continuity/honk.js?v=calendar-050";
+import {macPolicy} from "./mac-activity.js?v=calendar-050";
+import {checkFreeSignature} from "./freetsa.bundle.js";
+const fastMethod="noir-opentsa-v1", dualMethod="noir-rfc3161-v1";
+const isFast=method=>method===fastMethod || method===dualMethod;
+const isFree=stamp=>stamp?.signed_digest?.length===128;
 function signedDigest(stamp) {
   exact(stamp,"signature signed_digest");
+  if (isFree(stamp)) return checkFreeSignature(stamp.signed_digest,stamp.signature);
   checkTimestampSignature(stamp.signed_digest,stamp.signature);
   return raw(stamp.signed_digest);
 }
@@ -180,9 +186,12 @@ async function verifyFast(journal,chunk,work,issuer,credential,row,markers,left,
   const entry=camera.length?pack(camera.map(raw)):pack([zero,prevtip,zero,zero,zero]);
   const values=[...common,...raw(credential),...left,...raw(chunk.end),...prevtip,...raw(issuer),
     ...encode(work),kind,Number(full),...entry,...(kind===1?signedDigest(chunk.stamp):zero)];
-  await checkCalendarProof(await proofText(chunk.proof,objects),values,"camera");
+
   let start=0, obs=0, before=zero;
   check(Array.isArray(chunk.batches) && chunk.batches.length<=markers.length);
+  const free=isFree(chunk.stamp) || chunk.batches.some(b=>isFree(b.stamp));
+  check(chunk.method===(free?dualMethod:fastMethod));
+  await checkCalendarProof(await proofText(chunk.proof,objects),values,isFree(chunk.stamp)?"camera_free":"camera");
   for (const batch of chunk.batches) {
     exact(batch,"after count proof stamp");
     const n=batch.count;
@@ -211,7 +220,7 @@ async function verifyFast(journal,chunk,work,issuer,credential,row,markers,left,
     const inputs=[...common,...before,...after,...signedDigest(batch.stamp),n,...words(padded),
       ...adjacency,...Array(60-n).fill(0),...words(template),blocks,body.indexOf('"minute":')+9,
       body.indexOf('"recording_commitment":"')+'"recording_commitment":"'.length,body.indexOf(",")+1];
-    await checkCalendarProof(await proofText(batch.proof,objects),inputs,"clock");
+    await checkCalendarProof(await proofText(batch.proof,objects),inputs,isFree(batch.stamp)?"clock_free":"clock");
     before=after;
     start+=n;
   }

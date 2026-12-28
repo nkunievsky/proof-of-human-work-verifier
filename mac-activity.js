@@ -6,7 +6,7 @@ export function macPlan(body) {
   const anchors=[], runs=[];
   const fail=()=>{throw Error("Activity schedule differs from timestamped intervals.");};
   let offset=0, previous=null;
-  const hidden=["private-calendar-mac-v1","private-calendar-paired-mac-v2"].includes(body.scoped_time?.policy);
+  const hidden=["private-calendar-mac-v1","private-calendar-paired-mac-v2","private-calendar-full-mac-v3"].includes(body.scoped_time?.policy);
   if((!hidden && body.scoped_time?.policy!==macPolicy) || body.engagement?.model!==macModel) fail();
   for (const [index,batch] of body.scoped_time.checkpoints.entries()) {
     const minute=hidden?index:batch.minute;
