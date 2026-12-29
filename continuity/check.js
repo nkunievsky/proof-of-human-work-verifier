@@ -1,5 +1,5 @@
-import {canonical} from '../verify.js?v=files-054';
-import {checkHonk} from './honk.js?v=files-054';
+import {canonical} from '../verify.js?v=files-059';
+import {checkHonk} from './honk.js?v=files-059';
 const runtime=new URL('./runtime/',import.meta.url);
 const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -9,7 +9,7 @@ async function loadPolicy() {
   const {loadPyodide}=await import('./runtime/pyodide.mjs');
   const py=await loadPyodide({indexURL:runtime.href});
   for(const file of ['policy.py','plan.py']){
-    const r=await fetch(new URL(file+'?v=files-054',import.meta.url));
+    const r=await fetch(new URL(file+'?v=files-059',import.meta.url));
     require(r.ok,'Could not load the continuity verification policy.');
     py.runPython(await r.text());
   }
@@ -18,7 +18,7 @@ async function loadPolicy() {
 async function loadSigstore(){
   await import('./runtime/wasm_exec.js');
   const go=new globalThis.Go();
-  const r=await fetch(new URL('witness.wasm?v=files-054',runtime));
+  const r=await fetch(new URL('witness.wasm?v=files-059',runtime));
   require(r.ok,'Could not load the witness verifier.');
   const {instance}=await WebAssembly.instantiate(await r.arrayBuffer(),go.importObject);
   void go.run(instance);
@@ -29,6 +29,11 @@ function policy(py,expression,obj){
   try{return py.runPython(expression+'(unique_json(input_json))');}
   finally{py.globals.delete('input_json');}
 }
+const profiles = new Map([
+  ['paper-presence/gemini-files/1',{provider:'gemini',count:5,profile:true}],
+  ['paper-presence/openai-files/1',{provider:'openai',count:5,profile:'provider'}],
+  ['paper-presence/claude-files/1',{provider:'claude',count:4,profile:'provider'}],
+]);
 async function witness(sessions,evidence,repo,signature,files) {
   require(evidence?.repository===repo && /^[1-9][0-9]*$/.test(evidence.run) && /^[1-9][0-9]*$/.test(evidence.repository_id),'Witness run identity mismatch.');
   const checkBundle=await (sigstore??=loadSigstore());
@@ -36,17 +41,17 @@ async function witness(sessions,evidence,repo,signature,files) {
   for(const name of ['ready','receipt']){
     const bytes=binary(evidence.artifacts[name+'.json']), bundle=binary(evidence.artifacts[name+'.sigstore.json']);
     require(bytes.length<=256000 && bundle.length<=256000,'Witness artifact exceeds the protocol limit.');
-    const error=checkBundle(bytes,decoder.decode(bundle),repo,evidence.repository_id,evidence.run,files);
+    const error=checkBundle(bytes,decoder.decode(bundle),repo,evidence.repository_id,evidence.run,files?.profile ?? false);
     require(error==='','GitHub witness attestation failed. '+error);
     records[name]=JSON.parse(decoder.decode(bytes));
     if(name==='ready')records.digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   }
   const {ready,receipt,digest}=records;
-  const purpose=files?'paper-presence-gemini-files-v1':'paper-presence-continuity-v1';
+  const purpose=files?.profile==='provider'?'paper-presence-provider-files-v1':files?'paper-presence-gemini-files-v1':'paper-presence-continuity-v1';
   const recorded=files?receipt.sessions:[receipt.session];
-  if (files) require(ready.provider==='gemini' && receipt.provider==='gemini' &&
-    receipt.repository===repo && receipt.repository_id===ready.repository_id && sessions.length===5,
-    'Wrong Gemini witness identity.');
+  if (files) require(ready.provider===files.provider && receipt.provider===files.provider &&
+    receipt.repository===repo && receipt.repository_id===ready.repository_id && sessions.length===files.count,
+    'Wrong file witness identity.');
   require(ready.purpose===purpose && receipt.purpose===ready.purpose &&
     ready.repository===repo && ready.repository_id===evidence.repository_id && ready.run_id===evidence.run &&
     ready.run_attempt==='1' && receipt.run_id===ready.run_id && receipt.run_attempt===ready.run_attempt &&
@@ -62,12 +67,12 @@ export async function verifyLink(p,trust,signature,progress){
   if(c.base_certificate) await signature(trust.public_key,c.base_certificate.signature,c.base_certificate.payload);
   for(const proof of c.comparisons){
     progress('Checking GitHub witness for '+proof.model+'…');
-    const files = c.evaluation_policy === 'paper-presence/gemini-files/1';
+    const files = profiles.get(c.evaluation_policy);
     const sessions = files ? proof.sessions : [proof.session];
     await witness(sessions,proof.github_witness,c.github_repository,signature,files);
     const source=policy(py,'circuit',proof);
     const hashes=[...proof.source_commitments,...sessions.flatMap(s=>[s.body.sent,s.body.received])];
     await checkHonk(source,proof.proof,hashes,progress);
   }
-  return {provider:c.provider,model:c.model,files:c.evaluation_policy==="paper-presence/gemini-files/1",comparisons:c.comparisons.length};
+  return {provider:c.provider,model:c.model,files:profiles.has(c.evaluation_policy),comparisons:c.comparisons.length};
 }

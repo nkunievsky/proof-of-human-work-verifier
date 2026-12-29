@@ -21,6 +21,8 @@ import (
 var pinnedRoots string
 
 const revision = "5bf25351e43e5b2e791c2c6833fcc1329829b9de"
+const providerRevision = "ce4935004b94fc321ba31daf5a920e2409808d99"
+const providerSigner = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/provider-files.yml@" + providerRevision
 const filesRevision = "09cc610a9f634874725e8d76beea3fe625e670c9"
 const filesSigner = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/gemini-files.yml@" + filesRevision
 const signer = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/continuity.yml@" + revision
@@ -40,8 +42,15 @@ func check(args []js.Value) error {
 		return err
 	}
 	expectedSigner, expectedRevision := signer, revision
-	if len(args) == 6 && args[5].Bool() {
-		expectedSigner, expectedRevision = filesSigner, filesRevision
+	if len(args) == 6 {
+		switch {
+		case args[5].Type() == js.TypeString && args[5].String() == "provider":
+			expectedSigner, expectedRevision = providerSigner, providerRevision
+		case args[5].Type() == js.TypeBoolean && args[5].Bool():
+			expectedSigner, expectedRevision = filesSigner, filesRevision
+		case args[5].Type() != js.TypeBoolean:
+			return errors.New("Unknown witness profile")
+		}
 	}
 	identity, err := verify.NewShortCertificateIdentity("https://token.actions.githubusercontent.com", "", expectedSigner, "")
 	if err != nil {

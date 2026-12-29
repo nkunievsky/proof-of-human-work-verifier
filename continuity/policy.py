@@ -154,7 +154,7 @@ def request_bytes(provider, model, nonce, key, a, b):
         raise ValueError("Unsupported credential encoding")
     a, b = escaped(a), escaped(b)
     if len(a) + len(b) >= MAX_SENT:
-        raise ValueError("The inline request exceeds 64 KiB. Choose Gemini Files for large manuscripts with signed entry points.")
+        raise ValueError("The inline request exceeds 64 KiB. Choose file delivery for large manuscripts with signed entry points.")
     p = template(provider, model, nonce, [len(key), len(a), len(b)])
     return b"".join((p[0], key, p[1], a, p[2], b, p[3]))
 
@@ -221,19 +221,19 @@ STRING = re.compile(rb'"(?:[^"\\\x00-\x1f]|\\.)*"')
 HEADER = re.compile(rb"[A-Za-z0-9-]+\Z")
 
 
-def redact(provider, wire, *, files=False, metadata=False):
+def redact(provider, wire, *, files=False, metadata=False, frame=False, created=False):
     if not 0 < len(wire) <= MAX_RECV:
         raise ValueError("Unsupported response size")
     head, sep, body = wire.partition(b"\r\n\r\n")
     lines = head.split(b"\r\n")
-    if not sep or lines[0] not in (
+    if not sep or lines[0] not in ((b"HTTP/1.1 201 Created", b"HTTP/1.1 201") if created else (
         b"HTTP/1.1 200 OK",
         b"HTTP/1.1 200",
         b"HTTP/1.1 200 ",
-    ):
+    )):
         status = re.match(rb"HTTP/1\.1 ([0-9]{3})", lines[0])
         raise ValueError(
-            "Provider did not return HTTP 200 (status %s)"
+            "Unexpected provider HTTP response (status %s)"
             % (status[1].decode() if status else "unknown")
         )
     mask = bytearray(len(wire))  # 1 = header value, 2 = interior of a JSON string
@@ -293,6 +293,11 @@ def redact(provider, wire, *, files=False, metadata=False):
         ):
             raise ValueError("Content-Length mismatch")
         indexes = range(offset, len(wire))
+
+    if frame:
+        if b"content-length" not in framing and b"transfer-encoding" not in framing:
+            raise ValueError("File replies require explicit framing")
+        return body, indexes, mask
 
     if metadata:
         # Files metadata has a separate strict JSON schema and hidden hash slot.
@@ -573,15 +578,26 @@ def files_circuit(statement):
         public, mask = files_template(role, reply)
         require(reply == public, "Noncanonical Gemini response template")
         masks.append(mask)
+    messages = []
+    for i, (role, rec, reply) in enumerate(zip(ROLES, records, replies)):
+        sent = files_request(role, rec["attempt"], files, "\0" * key_size, model, sessions[i-1] if i else None)
+        slots = [(sent.index(bytes(key_size)), key_size, "key")]
+        received = [] if role is None else [(reply.index(HASH_SLOT), len(HASH_SLOT), f"fields[{role}]")]
+        messages.append(((sent, slots), (reply, received)))
+    return transcript_circuit(messages, masks, key_size, CODE)
+
+
+def transcript_circuit(messages, masks, key_size, encoding):
+    """All positions and encoders are determined by the reader's validated protocol."""
     private_len = sum(sum(bool(c) for c in mask) for mask in masks)
     private_arg = f", hidden:[u8;{private_len}]" if private_len else ""
     cursor = 0
     fn = [
         OPENING,
-        CODE,
+        encoding,
         f"""
-fn main(hashes:pub [[u8;32];12], h:[[u8;32];2], salts:[[u8;32];2],
-        key:[u8;{key_size}], blinds:[[u8;16];10]{private_arg}) {{
+fn main(hashes:pub [[u8;32];{2+2*len(messages)}], h:[[u8;32];2], salts:[[u8;32];2],
+        key:[u8;{key_size}], blinds:[[u8;16];{2*len(messages)}]{private_arg}) {{
     let tag:[u8;{len(TAG)}]={list(TAG)};
     for k in 0..2 {{
         let mut pre=[0u8;{len(TAG)+64}];
@@ -595,16 +611,10 @@ fn main(hashes:pub [[u8;32];12], h:[[u8;32];2], salts:[[u8;32];2],
     }}
     let fields=[provider_hash(h[0]),provider_hash(h[1])];""",
     ]
-    for i, (role, rec, reply) in enumerate(zip(ROLES, records, replies)):
-        sent = files_request(role, rec["attempt"], files, "\0" * key_size, model, sessions[i-1] if i else None)
-        for direction, data in enumerate((sent, reply)):
+    for i, pair in enumerate(messages):
+        for direction, (data, inserts) in enumerate(pair):
             j = i * 2 + direction
             mutable = bytearray(data)
-            insert = None
-            if direction == 0:
-                insert = (sent.index(bytes(key_size)), key_size, "key")
-            elif role is not None:
-                insert = (reply.index(HASH_SLOT), len(HASH_SLOT), f"fields[{role}]")
             fn.append(f"{{let mut v:[u8;{len(data)+16}]={list(mutable+bytes(16))};")
             if direction == 1:
                 start = 0
@@ -615,14 +625,446 @@ fn main(hashes:pub [[u8;32];12], h:[[u8;32];2], salts:[[u8;32];2],
                         fn.append(f"for i in 0..{count} {{ let c = hidden[{cursor}+i]; assert((c>=32) & (c<=126){extra}); v[{start}+i]=c; }}")
                         cursor += count
                     start += count
-            if insert:
-                pos, n, src = insert
+            for pos, n, src in inserts:
                 fn.append(f"for i in 0..{n} {{v[{pos}+i]={src}[i];}}")
             fn.append(
                 f"for i in 0..16 {{v[{len(data)}+i]=blinds[{j}][i];}} assert(digest(v)==hashes[{j+2}]);}}"
             )
     fn.append("}")
     return "\n".join(fn)
+
+
+
+import re
+from hashlib import sha256
+
+FILE_POLICIES = {
+    "gemini": FILES_POLICY,
+    "openai": "paper-presence/openai-files/1",
+    "claude": "paper-presence/claude-files/1",
+}
+PROVIDER_POLICIES = (FILE_POLICIES["openai"], FILE_POLICIES["claude"])
+FILE_NAMES = {"gemini": "Gemini Files", "openai": "OpenAI Files", "claude": "Claude Files"}
+FILE_STEPS = {
+    "gemini": (
+        "first file check",
+        "second file check",
+        "continuity judgment",
+        "first file recheck",
+        "second file recheck",
+    ),
+    "openai": (
+        "first file check",
+        "second file check",
+        "hosted hash setup",
+        "check workspace readiness",
+        "continuity judgment",
+    ),
+    "claude": (
+        "hash and capture both files",
+        "first snapshot check",
+        "second snapshot check",
+        "continuity judgment",
+    ),
+}
+ROLES_TEXT = ("previous", "current")
+ENV_PATH = "/v1/agents/environments"
+HEX_SLOTS = ("~" * 64, "^" * 64)
+MAX_FILE_BYTES = 8 * 1024 * 1024
+HEX_ENCODER = """
+fn provider_hash(h:[u8;32]) -> [u8;64] {
+    let hex:[u8;16]=[48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    let mut b=[0u8;64];
+    for i in 0..32 {
+        b[2*i]=hex[(h[i]>>4) as u32];
+        b[2*i+1]=hex[(h[i]&15) as u32];
+    }
+    b
+}
+"""
+# Output files contain a constant text envelope for the provider's MIME detection.
+# All variables, file names, and code are fixed by the reader.
+TEXT_PREFIX = b"Manuscript source in UTF-8 follows." + b" " * 8192 + b"\n"
+SNAPSHOT_CODE = r"""import hashlib,os
+from pathlib import Path
+for role in ("previous","current"):
+    name = "pohw-" + role + ".txt"
+    found = set()
+    for root,dirs,files in os.walk("/"):
+        if root == "/":
+            dirs[:] = [d for d in dirs if d not in ("proc","sys","dev","usr","lib","lib64","etc","bin","sbin")]
+        found.update((Path(root)/f).resolve() for f in files if f.endswith(name))
+    if len(found) != 1:
+        raise SystemExit(37)
+    data = found.pop().read_bytes()
+    header = b"Manuscript source in UTF-8 follows." + b" "*8192 + b"\n"
+    with (Path(os.environ["OUTPUT_DIR"])/(role+".txt")).open("xb") as out:
+        if out.write(header+data) != len(header)+len(data):
+            raise SystemExit(38)
+    print(role,hashlib.sha256(data).hexdigest())"""
+SNAPSHOT_COMMAND = "python3 -I -S -c '" + SNAPSHOT_CODE + "'"
+
+
+def file_id(provider, value):
+    prefix = "file-" if provider == "openai" else "file_"
+    require(
+        isinstance(value, str) and re.fullmatch(prefix + "[a-zA-Z0-9_-]{4,120}", value),
+        "Invalid provider file identifier",
+    )
+    return value
+
+
+def environment_id(value):
+    require(
+        isinstance(value, str) and re.fullmatch("ccarenv_[a-zA-Z0-9_-]{4,120}", value),
+        "Invalid OpenAI environment identifier",
+    )
+    return value
+
+
+def matching_model(provider, selected, returned):
+    require_temperature_model(provider, selected)
+    require_temperature_model(provider, returned)
+    suffix = r"-\d{4}-\d\d-\d\d" if provider == "openai" else r"-\d{8}"
+    require(
+        returned == selected or re.fullmatch(re.escape(selected) + suffix, returned),
+        "The provider returned a different model. Select its exact snapshot before retrying.",
+    )
+
+
+def provider_headers(provider, key, path):
+    if provider == "claude":
+        return {"x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "files-api-2025-04-14"}
+    headers = {"Authorization": "Bearer " + key}
+    if path.startswith(ENV_PATH):
+        headers["OpenAI-Beta"] = "agents=v1"
+    return headers
+
+
+def workspace_body(ids, digests):
+    paths = ["/workspace/" + role + ".txt" for role in ROLES_TEXT]
+    program = (
+        "from pathlib import Path\nimport hashlib,sys\n"
+        'paths = ["/workspace/previous.txt","/workspace/current.txt"]\n'
+        "values = [hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths]\n"
+        'sys.exit(0 if values == ["' + digests[0] + '","' + digests[1] + '"] else 37)'
+    )
+    return {
+        "environment": {
+            "type": "openai_hosted",
+            "network": {"access": "disabled"},
+            "files": [{"type": "file_id", "file_id": fid, "path": path} for fid, path in zip(ids, paths)],
+            "setup_commands": [{"command": "python3 -I -S -c '" + program + "'", "cwd": "/workspace"}],
+        }
+    }
+
+
+def snapshot_body(model, ids):
+    task = (
+        "Run the following exact shell command once with the hosted tool. Preserve every character. "
+        "Do not inspect, alter, or summarize the files. After execution reply only DONE.\n" + SNAPSHOT_COMMAND
+    )
+    return {
+        "model": model,
+        "temperature": 0,
+        "max_tokens": 1200,
+        "tools": [{"type": "code_execution_20250825", "name": "code_execution"}],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    *[{"type": "container_upload", "file_id": fid} for fid in ids],
+                    {"type": "text", "text": task},
+                ],
+            }
+        ],
+    }
+
+
+def provider_judge(provider, model, ids, challenge):
+    task = "Compare the two LaTeX revisions in order. Evaluation " + challenge
+    schema = {"type": "json_schema", "schema": SCHEMA}
+    if provider == "claude":
+        return "/v1/messages", {
+            "model": model,
+            "system": PROMPT,
+            "temperature": 0,
+            "max_tokens": 256,
+            "output_config": {"format": schema},
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        *[{"type": "document", "source": {"type": "file", "file_id": fid}} for fid in ids],
+                        {"type": "text", "text": task},
+                    ],
+                }
+            ],
+        }
+    body = {
+        "model": model,
+        "instructions": PROMPT,
+        "temperature": 0,
+        "store": False,
+        "max_output_tokens": 256,
+        "truncation": "disabled",
+        "text": {"format": {**schema, "strict": True, "name": "continuity"}},
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    *[{"type": "input_file", "file_id": fid} for fid in ids],
+                    {"type": "input_text", "text": task},
+                ],
+            }
+        ],
+    }
+    if re.match(r"gpt-(?:5|6)(?:[.-]|$)", model):
+        body["reasoning"] = {"effort": "none"}
+    return "/v1/responses", body
+
+
+def provider_request(provider, model, ids, prior, nonce, previous, key, digests=HEX_SLOTS):
+    i = len(prior)
+    challenge = nonce + ("." + sha256(encoded(previous)).hexdigest() if previous else "")
+    if provider == "openai" and i < 2:
+        path, body = "/v1/files/" + ids[i], None
+    elif provider == "openai" and i == 2:
+        path, body = ENV_PATH, workspace_body(ids, digests)
+    elif provider == "openai" and i == 3:
+        path, body = ENV_PATH + "/" + prior[2], None
+    elif provider == "claude" and i == 0:
+        path, body = "/v1/messages", snapshot_body(model, ids)
+    elif provider == "claude" and i in (1, 2):
+        path, body = "/v1/files/" + prior[0][i - 1], None
+    else:
+        if provider == "claude":
+            by_role = {row["filename"]: row["id"] for row in prior[1:3]}
+            require(
+                set(by_role) == {"previous.txt", "current.txt"}, "Missing or repeated Claude snapshot role"
+            )
+            ids = [by_role[role + ".txt"] for role in ROLES_TEXT]
+        path, body = provider_judge(provider, model, ids, challenge)
+    method = "GET" if body is None else "POST"
+    payload = b"" if body is None else encoded(body)
+    headers = {
+        "Host": HOST[provider],
+        **provider_headers(provider, key, path),
+        "X-PoHW-Challenge": challenge,
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+    if body is not None:
+        headers.update({"Content-Type": "application/json", "Content-Length": str(len(payload))})
+    return (
+        f"{method} {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n"
+    ).encode() + payload
+
+
+def snapshot_ids(obj, model):
+    matching_model("claude", model, obj["model"])
+    blocks = obj["content"]
+    require(
+        obj["type"] == "message"
+        and obj["role"] == "assistant"
+        and obj["stop_reason"] == "end_turn"
+        and len(blocks) in (2, 3)
+        and (len(blocks) == 2 or (blocks[2]["type"] == "text" and blocks[2]["text"].strip() == "DONE")),
+        "Claude did not finish the prescribed single tool call",
+    )
+    call, result = blocks[:2]
+    require(
+        call["type"] == "server_tool_use"
+        and call["name"] == "bash_code_execution"
+        and call["input"] in ({"command": SNAPSHOT_COMMAND}, {"command": SNAPSHOT_COMMAND + "\n"}),
+        "Claude did not execute the exact snapshot command",
+    )
+    require(
+        result["type"] == "bash_code_execution_tool_result"
+        and call["id"]
+        and call["id"] == result["tool_use_id"],
+        "Claude returned an unrelated tool result",
+    )
+    out = result["content"]
+    require(
+        out["type"] == "bash_code_execution_result"
+        and type(out["return_code"]) is int
+        and out["return_code"] == 0
+        and out["stderr"] == "",
+        "Claude file hashing failed",
+    )
+    expected = "previous " + HEX_SLOTS[0] + "\ncurrent " + HEX_SLOTS[1]
+    require(out["stdout"] in (expected, expected + "\n"), "Unexpected Claude hash output")
+    ids = [
+        file_id("claude", f["file_id"]) for f in out["content"] if f["type"] == "bash_code_execution_output"
+    ]
+    require(len(out["content"]) == len(ids) == 2 and ids[0] != ids[1], "Missing or repeated snapshot")
+    return ids
+
+
+def positive_model(provider, body, obj):
+    if provider == "claude":
+        return verdict("claude", body)
+    require(
+        obj["object"] == "response"
+        and obj["status"] == "completed"
+        and not obj.get("error")
+        and not obj.get("incomplete_details"),
+        "OpenAI did not finish the comparison",
+    )
+    message = only(obj["output"])
+    part = only(message["content"])
+    require(
+        message["type"] == "message"
+        and message["role"] == "assistant"
+        and message["status"] == "completed"
+        and part["type"] == "output_text"
+        and not part.get("annotations"),
+        "Expected one completed OpenAI judgment",
+    )
+    result = unique_json(part["text"])
+    require(set(result) == {"same_project"} and result["same_project"] is True, "Continuity was not affirmed")
+    return obj["model"]
+
+
+def provider_reply(provider, model, ids, prior, wire, digests=HEX_SLOTS):
+    """Return the validated public template, header mask, private hash positions and step result."""
+    i = len(prior)
+    create = provider == "openai" and i == 2
+    body, indexes, mask = redact(provider, wire, frame=True, created=create)
+    public = bytearray(126 if m else c for c, m in zip(wire, mask))
+    slots = []
+    if provider == "claude" and i == 0:
+        # Locate both fields in the actual tool output. A chunk boundary may
+        # interrupt the line separator, but must never move an insertion.
+        for j, name in enumerate(ROLES_TEXT):
+            target = (name + " " + digests[j]).encode()
+            require(body.count(target) == 1, "Claude did not return both certified hashes")
+            offset = body.index(target) + len(name) + 1
+            pos = indexes[offset]
+            require(indexes[offset + 63] == pos + 63, "A Claude digest crosses HTTP chunks")
+            public[pos : pos + 64] = HEX_SLOTS[j].encode()
+            body = body[:offset] + HEX_SLOTS[j].encode() + body[offset + 64 :]
+            require(body.count(HEX_SLOTS[j].encode()) == 1, "Ambiguous hash slot")
+            slots.append((pos, 64, f"fields[{j}]"))
+    obj = unique_json(body)
+    require(isinstance(obj, dict) and not obj.get("error"), "Unexpected file response")
+    if provider == "openai" and i < 2:
+        require(
+            obj["object"] == "file"
+            and obj["id"] == ids[i]
+            and obj["purpose"] == "user_data"
+            and obj["filename"] == "pohw-" + ROLES_TEXT[i] + ".txt"
+            and type(obj["bytes"]) is int
+            and 0 < obj["bytes"] <= MAX_FILE_BYTES
+            and obj.get("status", "processed") == "processed",
+            "Unexpected OpenAI file or processing state",
+        )
+        value = obj
+    elif provider == "openai" and i in (2, 3):
+        value = environment_id(obj["id"])
+        require(
+            (
+                obj["status"] in ("pending", "ready")
+                if create
+                else (obj["status"] == "ready" and value == prior[2])
+            ),
+            "OpenAI hash workspace was not ready or changed",
+        )
+    elif provider == "claude" and i == 0:
+        value = snapshot_ids(obj, model)
+        require(set(value).isdisjoint(ids), "Expected fresh snapshots")
+    elif provider == "claude" and i in (1, 2):
+        require(
+            obj["id"] == prior[0][i - 1]
+            and obj["filename"] in ("previous.txt", "current.txt")
+            and obj["mime_type"] == "text/plain"
+            and type(obj["size_bytes"]) is int
+            and 0 < obj["size_bytes"] - len(TEXT_PREFIX) <= MAX_FILE_BYTES,
+            "Unexpected Claude snapshot metadata",
+        )
+        value = obj
+    else:
+        value = positive_model(provider, body, obj)
+        matching_model(provider, model, value)
+    return bytes(public), mask, slots, value
+
+
+def comparison_fields(statement):
+    if statement["policy"] == FILES_POLICY:
+        return files_fields(statement)
+    provider = statement["session"]["body"]["provider"]
+    require(
+        statement["policy"] in PROVIDER_POLICIES and FILE_POLICIES[provider] == statement["policy"],
+        "File protocol does not match the authenticated provider",
+    )
+    sessions = statement["sessions"]
+    count = len(FILE_STEPS[provider])
+    require(
+        len(sessions) == len(statement["response_templates"]) == count
+        and statement["session"] == sessions[-1]
+        and len(statement["source_commitments"]) == 2
+        and len(statement["upload_ids"]) == 2,
+        "Incomplete file comparison",
+    )
+    ids = [file_id(provider, x) for x in statement["upload_ids"]]
+    require(ids[0] != ids[1], "Expected distinct uploads")
+    challenges = set()
+    for session in sessions:
+        r = session["body"]
+        require(
+            set(session) == {"body", "signature"}
+            and re.fullmatch("[0-9a-f]{128}", session["signature"])
+            and set(r)
+            == {"attempt", "kind", "host", "provider", "sent", "received", "sent_bytes", "received_bytes"}
+            and r["kind"] == VERSION
+            and r["provider"] == provider
+            and r["host"] == HOST[provider]
+            and re.fullmatch("[0-9a-f]{32}", r["attempt"])
+            and r["attempt"] not in challenges
+            and type(r["sent_bytes"]) is int
+            and 0 < r["sent_bytes"] <= 8192
+            and type(r["received_bytes"]) is int
+            and 0 < r["received_bytes"] <= 16384,
+            "Invalid authenticated file session",
+        )
+        challenges.add(r["attempt"])
+    fields = [
+        *statement["source_commitments"],
+        *(s["body"][k] for s in sessions for k in ("sent", "received")),
+    ]
+    require(all(HEX.fullmatch(x) for x in fields), "Invalid digest")
+    return fields
+
+
+def provider_circuit(statement):
+    comparison_fields(statement)
+    provider = statement["session"]["body"]["provider"]
+    model, ids = statement["model"], statement["upload_ids"]
+    messages, masks, prior = [], [], []
+    previous = key_size = None
+    for i, (session, template_hex) in enumerate(zip(statement["sessions"], statement["response_templates"])):
+        rec = session["body"]
+        require(len(template_hex) == 2 * rec["received_bytes"], "Wrong response length")
+        reply = bytes.fromhex(template_hex)
+        public, mask, inserts, value = provider_reply(provider, model, ids, prior, reply)
+        require(public == reply and len(reply) == rec["received_bytes"], "Noncanonical response template")
+        empty = provider_request(provider, model, ids, prior, rec["attempt"], previous, "")
+        size = rec["sent_bytes"] - len(empty)
+        require(1 <= size <= 256 and key_size in (None, size), "Wrong request or credential length")
+        key_size = size
+        sent = provider_request(provider, model, ids, prior, rec["attempt"], previous, "\0" * size)
+        slots = [(sent.index(bytes(size)), size, "key")]
+        if provider == "openai" and i == 2:
+            for j, slot in enumerate(HEX_SLOTS):
+                require(sent.count(slot.encode()) == 1, "Missing setup digest")
+                slots.append((sent.index(slot.encode()), 64, f"fields[{j}]"))
+        messages.append(((sent, slots), (reply, inserts)))
+        masks.append(mask)
+        prior.append(value)
+        previous = session
+    require(prior[-1] == statement["returned_model"], "Wrong returned model")
+    return transcript_circuit(messages, masks, key_size, HEX_ENCODER)
 
 
 def bound_digest(payload):
@@ -699,6 +1141,8 @@ def required(history, draws):
 def circuit(statement):
     if statement["policy"] == FILES_POLICY:
         return files_circuit(statement)
+    if statement["policy"] in PROVIDER_POLICIES:
+        return provider_circuit(statement)
     sizes = statement["sizes"]
     if len(sizes) != 5 or any(
         type(n) is not int or not 0 < n <= MAX_SENT for n in sizes

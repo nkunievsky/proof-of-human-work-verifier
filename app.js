@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=files-054";
+import {defaultTrust} from "./verify.js?v=files-059";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -167,8 +167,12 @@ function show(r,custom,trust) {
   if(r.history?.links.length) {
     row("Certified revision history",r.history.revisions+" editions · "+duration(r.history.total*1000)+" total");
     row("Inherited recorded time",duration((r.history.total-r.recorded)*1000));
-    if (r.history.links.some(link=>link.files)) row("Gemini Files","The signed file hashes matched before and after comparison. Verification assumes Google read those same file versions during inference.");
-    row("Continuity verified",r.history.links.map((link,i)=>'Edition '+(r.history.revisions-i)+' · '+link.model+(link.files?' via Gemini Files':' inline')+' · '+link.comparisons+' GitHub-witnessed comparison'+(link.comparisons===1?'':'s')).join('; '));
+    const fileNames={gemini:"Gemini Files",openai:"OpenAI Files",claude:"Claude Files"};
+    const used=provider=>r.history.links.some(link=>link.files && link.provider===provider);
+    if (used("openai")) row("OpenAI Files","OpenAI reported the workspace ready after the prescribed hash setup. Verification relies on that setup succeeding and the same uploads reaching the model.");
+    if (used("claude")) row("Claude Files","The hosted tool returned matching hashes. The comparison used the two copies it created. Verification relies on Anthropic preserving those copies.");
+    if (used("gemini")) row("Gemini Files","The signed file hashes matched before and after comparison. Verification assumes Google read those same file versions during inference.");
+    row("Continuity verified",r.history.links.map((link,i)=>'Edition '+(r.history.revisions-i)+' · '+link.model+(link.files?' via '+fileNames[link.provider]:' inline')+' · '+link.comparisons+' GitHub-witnessed comparison'+(link.comparisons===1?'':'s')).join('; '));
   }
   row(r.history?.links.length ? "Current edition recorded time" : "Registry-attested presence",duration(r.recorded*1000)+(r.team ? " across contributing devices" : ""));
   row(chained ? "Current edition timestamped windows" : "Timestamped camera windows verified",String((r.counts.cameraCheckpoints ?? r.counts.camera)-(r.counts.uncheckedCamera??0)));
@@ -219,7 +223,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=files-054",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=files-059",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);

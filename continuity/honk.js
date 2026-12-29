@@ -77,7 +77,7 @@ export async function checkHonk(source,proof,hashes,progress) {
   await loadCRS(call,info.num_gates_dyadic);
   const key=call('CircuitComputeVk',{circuit,settings}).bytes;
   const raw=binary(proof);
-  if (!raw.length||raw.length%32||![4,12].includes(hashes.length)||!hashes.every(x=>/^[a-f0-9]{64}$/.test(x))) throw Error('Malformed continuity proof or public inputs.');
+  if (!raw.length||raw.length%32||![4,10,12].includes(hashes.length)||!hashes.every(x=>/^[a-f0-9]{64}$/.test(x))) throw Error('Malformed continuity proof or public inputs.');
   const inputs=hashes.flatMap(h=>h.match(/../g).map(pair=>{const field=new Uint8Array(32);field[31]=parseInt(pair,16);return field;}));
   const fields=Array.from({length:raw.length/32},(_,i)=>raw.subarray(i*32,(i+1)*32));
   progress('Verifying the continuity proof…');

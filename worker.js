@@ -1,8 +1,8 @@
 self.onmessage = async ({data}) => {
   try {
-    const {verify,signature} = await import("./verify.js?v=files-054");
-    const {proofSource} = await import("./proof-objects.js?v=files-054");
-    const {readTransport} = await import("./portable.js?v=files-054");
+    const {verify,signature} = await import("./verify.js?v=files-059");
+    const {proofSource} = await import("./proof-objects.js?v=files-059");
+    const {readTransport} = await import("./portable.js?v=files-059");
     const localObjects = proofSource(data.proofFiles);
     const first = await readTransport(data.certificate,data.trust,proofSource(data.proofFiles,data.manifestURL),signature);
     const extras = await Promise.all((data.histories||[]).map(file=>readTransport(file,data.trust,localObjects,signature)));

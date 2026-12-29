@@ -14,7 +14,8 @@ response = (root/"continuity/http_response.py").read_text().replace("from protoc
 circuit = functions("continuity/zk.py","circuit").replace("COMMON.read_text()",repr((root/"continuity/constraints.nr").read_text()))
 files = (root/"continuity/file_policy.py").read_text().split("# BEGIN READER",1)[1]
 files = files.replace('Path(__file__).with_name("constraints.nr").read_text()', repr((root/"continuity/constraints.nr").read_text()))
-pieces = [protocol,response,files,functions("backend/consolidate.py","bound_digest"),"import random, hashlib, itertools\ncanonical = encoded\ndef digest(data): return hashlib.sha256(data).hexdigest()",
+provider = (root/"continuity/provider_policy.py").read_text().split("# BEGIN READER",1)[1]
+pieces = [protocol,response,files,provider,functions("backend/consolidate.py","bound_digest"),"import random, hashlib, itertools\ncanonical = encoded\ndef digest(data): return hashlib.sha256(data).hexdigest()",
           functions("backend/revisions.py","edition"), functions("backend/shared_papers.py","displayed"),
           functions("backend/chaining.py","record lineage current_ref selection required"),circuit]
 # Copy the same constants as the desktop protocol.

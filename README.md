@@ -4,6 +4,17 @@
 
 This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 and later export one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
 
+## OpenAI and Claude file comparisons
+
+The browser recognizes two experimental file protocols for large LaTeX revisions. It checks the [approved workflow](https://github.com/nkunievsky/paper-presence-witness-probe/blob/ce4935004b94fc321ba31daf5a920e2409808d99/.github/workflows/provider-files.yml), both GitHub attestations, ordered witness signatures and the proof against both signed manuscript commitments. The provider can read the manuscripts. File IDs, sizes and execution metadata can be visible to readers. The API key and source hashes remain private.
+
+| Mode | Evidence checked by the reader | Remaining provider assumption |
+| --- | --- | --- |
+| OpenAI Files | Five exchanges cover two file records, a fresh workspace with a fixed hash check, readiness of that workspace and an affirmative Responses judgment on the same IDs. | [Workspace readiness](https://developers.openai.com/api/docs/guides/agents-api/environments/prewarmed) requires successful setup. OpenAI supplies no separate command exit receipt. File IDs must resolve consistently at inference. |
+| Claude Files | Four exchanges cover the exact [hosted tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool) command, successful result and hashes, two generated file records and an affirmative judgment on those copies in order. | Anthropic faithfully executes the tool and preserves the output bytes through inference. |
+
+The reader rejects local witness evidence for independent comparisons. A verified judgment records what the provider returned. Readers still decide whether the revisions belong together.
+
 ## Gemini Files continuity
 
 New LaTeX editions sign a salted commitment to the selected entry path and a salted commitment to the digest of its consolidated source. These accompany the existing signed snapshot, archive and final PDF hashes. The registry attests to the build. No compilation proof is implied.
