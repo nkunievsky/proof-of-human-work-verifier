@@ -12,11 +12,13 @@ def functions(path,names):
 protocol = (root/"continuity/protocol.py").read_text().replace('Path(__file__).with_name("temperature-zero-v2.json").read_text()',repr((root/"continuity/temperature-zero-v2.json").read_text()))
 response = (root/"continuity/http_response.py").read_text().replace("from protocol import MAX_RECV, verdict","")
 circuit = functions("continuity/zk.py","circuit").replace("COMMON.read_text()",repr((root/"continuity/constraints.nr").read_text()))
-pieces = [protocol,response,"import random, hashlib, itertools\ncanonical = encoded\ndef digest(data): return hashlib.sha256(data).hexdigest()",
+files = (root/"continuity/file_policy.py").read_text().split("# BEGIN READER",1)[1]
+files = files.replace('Path(__file__).with_name("constraints.nr").read_text()', repr((root/"continuity/constraints.nr").read_text()))
+pieces = [protocol,response,files,functions("backend/consolidate.py","bound_digest"),"import random, hashlib, itertools\ncanonical = encoded\ndef digest(data): return hashlib.sha256(data).hexdigest()",
           functions("backend/revisions.py","edition"), functions("backend/shared_papers.py","displayed"),
           functions("backend/chaining.py","record lineage current_ref selection required"),circuit]
 # Copy the same constants as the desktop protocol.
-for module, names in [("backend/chaining.py",["POLICY","DRAWS"]),("backend/consolidate.py",["SOURCE_POLICY"]),("backend/continuity_source.py",["LINK"])]:
+for module, names in [("backend/chaining.py",["POLICY","DRAWS"]),("backend/consolidate.py",["SOURCE_POLICY","BINDING_POLICY"]),("backend/continuity_source.py",["LINK"])]:
     src=(root/module).read_text()
     for n in ast.parse(src).body:
         if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id in names:

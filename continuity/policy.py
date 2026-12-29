@@ -153,6 +153,8 @@ def request_bytes(provider, model, nonce, key, a, b):
     if not re.fullmatch(rb"[A-Za-z0-9._=+/-]+", key):
         raise ValueError("Unsupported credential encoding")
     a, b = escaped(a), escaped(b)
+    if len(a) + len(b) >= MAX_SENT:
+        raise ValueError("The inline request exceeds 64 KiB. Choose Gemini Files for large manuscripts with signed entry points.")
     p = template(provider, model, nonce, [len(key), len(a), len(b)])
     return b"".join((p[0], key, p[1], a, p[2], b, p[3]))
 
@@ -219,7 +221,7 @@ STRING = re.compile(rb'"(?:[^"\\\x00-\x1f]|\\.)*"')
 HEADER = re.compile(rb"[A-Za-z0-9-]+\Z")
 
 
-def redact(provider, wire):
+def redact(provider, wire, *, files=False, metadata=False):
     if not 0 < len(wire) <= MAX_RECV:
         raise ValueError("Unsupported response size")
     head, sep, body = wire.partition(b"\r\n\r\n")
@@ -255,7 +257,7 @@ def redact(provider, wire):
             if name in framing:
                 raise ValueError("Duplicate HTTP framing header")
             framing[name] = value.strip().lower()
-        else:
+        elif not (files and name == b"date"):
             start = cursor + len(name) + 1
             mask[start : start + len(value)] = bytes([1]) * len(value)
         cursor += len(line) + 2
@@ -292,6 +294,9 @@ def redact(provider, wire):
             raise ValueError("Content-Length mismatch")
         indexes = range(offset, len(wire))
 
+    if metadata:
+        # Files metadata has a separate strict JSON schema and hidden hash slot.
+        return bytes(126 if m else c for c, m in zip(wire, mask)), mask, None
     model = verdict(provider, body)
     public_strings = {
         model,
@@ -321,6 +326,317 @@ def redact(provider, wire):
     public = bytes(126 if m else c for c, m in zip(wire, mask))
     return public, mask, model
 
+
+
+from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
+from hashlib import sha256
+import itertools
+import re
+
+FILES_POLICY = "paper-presence/gemini-files/1"
+FILES_HOST = HOST["gemini"]
+TAG = b"PP-TEX-DIGEST-V2"
+OPENING = '// SHA-256 over an exactly sized input using the Noir standard compression primitive.\nfn digest<let N: u32>(input: [u8; N]) -> [u8; 32] {\n    let mut h: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,\n                            0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];\n    let blocks = (N + 72) / 64;\n    for b in 0..blocks {\n        let mut w = [0u32; 16];\n        for k in 0..64 {\n            let i = 64*b+k;\n            let byte: u8 = if i < N { input[i] } else if i == N { 128 }\n                else if i >= blocks*64-4 { ((N*8) >> ((blocks*64-1-i)*8)) as u8 } else { 0 };\n            w[k/4] = (w[k/4] << 8) | (byte as u32);\n        }\n        h = std::hash::sha256_compression(w, h);\n    }\n    let mut result = [0u8; 32];\n    for i in 0..32 { result[i] = (h[i/4] >> (8*(3-i%4))) as u8; }\n    result\n}\n\nfn opening<let N: u32>(salt: [u8; 32], source: [u8; N]) -> [u8; 32] {\n    // The protocol and the length of the salt are fixed by the signed descriptor.\n    let mut bytes = [0u8; N+32];\n    for i in 0..32 { bytes[i] = salt[i]; }\n    for i in 0..N { bytes[32+i] = source[i]; }\n    digest(bytes)\n}\n\nfn blinded<let N: u32>(bytes: [u8; N], salt: [u8; 16]) -> [u8; 32] {\n    let mut input = [0u8; N+16];\n    for i in 0..N { input[i] = bytes[i]; }\n    for i in 0..16 { input[N+i] = salt[i]; }\n    digest(input)\n}\n\nfn json_string<let N: u32, let M: u32>(source: [u8; N], encoded: [u8; M]) {\n    let mut j = 0u32;\n    for i in 0..N {\n        let c = source[i];\n        assert((c >= 32) | (c == 9) | (c == 10) | (c == 13));\n        let escape = (c == 34) | (c == 92) | (c < 32);\n        if escape { assert(encoded[j] == 92); j += 1; }\n        let value = if c == 9 { 116 } else if c == 10 { 110 } else if c == 13 { 114 } else { c };\n        assert(encoded[j] == value);\n        j += 1;\n    }\n    assert(j == M);\n}\n'.split("fn opening")[0]
+CODE = """
+fn provider_hash(h:[u8;32]) -> [u8;88] {
+    let hex:[u8;16]=[48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    let alphabet:[u8;64]=[ALPHABET];
+    let mut padded=[0u8;66];
+    for i in 0..32 {
+        padded[2*i]=hex[(h[i]>>4) as u32];
+        padded[2*i+1]=hex[(h[i]&15) as u32];
+    }
+    let mut b=[0u8;88];
+    for g in 0..22 {
+        let a=padded[3*g]; let c=padded[3*g+1]; let d=padded[3*g+2];
+        b[g*4]=alphabet[(a>>2) as u32];
+        b[g*4+1]=alphabet[(((a&3)<<4)|(c>>4)) as u32];
+        b[g*4+2]=alphabet[(((c&15)<<2)|(d>>6)) as u32];
+        b[g*4+3]=alphabet[(d&63) as u32];
+    }
+    b[86]=61; b[87]=61; b
+}
+""".replace("ALPHABET", ",".join(map(str, b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")))
+ROLES = (0, 1, None, 0, 1)
+HASH_SLOT = bytes(88)
+HEX = re.compile("[0-9a-f]{64}")
+MAX_RESPONSE = 16384
+META_FIELDS = set(
+    "name displayName mimeType sizeBytes createTime updateTime expirationTime sha256Hash uri state source".split()
+)
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def commitment(salt, digest):
+    require(len(salt) == len(digest) == 32, "Wrong opening width")
+    return sha256(TAG + salt + digest).digest()
+
+
+def body_of(wire):
+    """Reject ambiguous framing. Accept just one complete JSON reply per session."""
+    require(0 < len(wire) <= MAX_RESPONSE, "Invalid response length")
+    header, sep, payload = wire.partition(b"\r\n\r\n")
+    lines = header.split(b"\r\n")
+    require(sep and lines[0] == b"HTTP/1.1 200 OK", "Expected HTTP 200")
+    headers = {}
+    for line in lines[1:]:
+        name, sep, value = line.partition(b":")
+        require(
+            sep and re.fullmatch(rb"[A-Za-z0-9-]+", name) and all(32 <= c <= 126 for c in value),
+            "Malformed header",
+        )
+        name = name.lower()
+        require(name not in headers or name == b"vary", "Repeated response header")
+        headers[name] = value.strip()
+    require(
+        headers.get(b"content-type", b"").lower()
+        in (b"application/json", b"application/json; charset=utf-8")
+        and b"content-encoding" not in headers,
+        "Unsupported media type",
+    )
+    if b"transfer-encoding" in headers:
+        require(
+            headers[b"transfer-encoding"].lower() == b"chunked" and b"content-length" not in headers,
+            "Ambiguous transfer encoding",
+        )
+        body = bytearray()
+        while True:
+            size, sep, payload = payload.partition(b"\r\n")
+            require(sep and re.fullmatch(rb"[0-9A-Fa-f]{1,6}", size), "Invalid chunk size")
+            n = int(size, 16)
+            require(payload[n : n + 2] == b"\r\n", "Invalid chunk boundary")
+            body.extend(payload[:n])
+            payload = payload[n + 2 :]
+            if not n:
+                require(not payload, "Trailing bytes")
+                break
+        payload = bytes(body)
+    else:
+        require(headers.get(b"content-length") == str(len(payload)).encode(), "Wrong length")
+    stamp = parsedate_to_datetime(headers.get(b"date", b"").decode("ascii"))
+    require(stamp.utcoffset() == timedelta(0), "Invalid server date")
+    return payload, stamp
+
+
+def metadata(wire):
+    body, date = body_of(wire)
+    # The hidden field has fixed size and alphabet. Require its exact position
+    # in both the response and decoded JSON. No NULs elsewhere.
+    slot = b'"sha256Hash": "' + HASH_SLOT + b'"'
+    require(
+        wire.count(b"\0") == 88 and wire.count(slot) == body.count(slot) == 1, "Missing digest field"
+    )
+    obj = unique_json(body.replace(HASH_SLOT, b"~" * 88))
+    require(set(obj) == META_FIELDS and obj["sha256Hash"] == "~" * 88, "Unexpected metadata")
+    require(
+        re.fullmatch(r"files/[a-z0-9][a-z0-9-]{0,39}", obj["name"])
+        and obj["uri"] == f"https://{FILES_HOST}/v1beta/" + obj["name"],
+        "Unexpected file identity",
+    )
+    require(
+        obj["displayName"] == "pohw-tex"
+        and obj["mimeType"] == "text/plain"
+        and obj["state"] == "ACTIVE"
+        and obj["source"] == "UPLOADED",
+        "Unexpected file profile",
+    )
+    require(re.fullmatch("[1-9][0-9]{0,8}", obj["sizeBytes"]), "Invalid file length")
+    for key in ("createTime", "updateTime", "expirationTime"):
+        require(
+            re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z", obj[key]), "Invalid time"
+        )
+    created, updated, expires = [
+        datetime.fromisoformat(obj[k]) for k in ("createTime", "updateTime", "expirationTime")
+    ]
+    require(
+        created <= updated < date + timedelta(seconds=1) and date < expires, "File outside its lifetime"
+    )
+    return obj, date
+
+
+def wire_for(key, path, nonce, body=None):
+    method="POST" if body is not None else "GET"
+    payload=encoded(body) if body is not None else b""
+    h=(f"{method} {path} HTTP/1.1\r\nHost: {FILES_HOST}\r\nx-goog-api-key: {key}\r\n"
+       f"X-PoHW-Challenge: {nonce}\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n")
+    if body is not None: h+=f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n"
+    return h.encode()+b"\r\n"+payload
+
+def inference(nonce, files):
+    return dict(systemInstruction={"parts":[{"text":PROMPT}]},
+        contents=[{"role":"user","parts":[{"text":"Compare the two LaTeX revisions in order. Evaluation "+nonce},
+                  *[{"fileData":{"mimeType":"text/plain","fileUri":f["uri"]}} for f in files]]}],
+        generationConfig={"candidateCount":1,"maxOutputTokens":256,"temperature":0,
+                          "responseMimeType":"application/json","responseJsonSchema":SCHEMA})
+
+def files_request(role, nonce, files, credential, model, previous=None):
+    # The next authenticated request includes a digest of the preceding signed
+    # receipt, so ordering does not depend on the resolution of HTTP Date.
+    if previous is not None:
+        nonce += "." + sha256(encoded(previous)).hexdigest()
+    if role is None:
+        return wire_for(
+            credential, f"/v1beta/models/{model}:generateContent", nonce, inference(nonce, files)
+        )
+    return wire_for(credential, "/v1beta/" + files[role]["name"], nonce)
+
+
+def validate_files(sessions, replies, model):
+    """The five ordered, signed records must describe four reads and one judgment."""
+    records = [s["body"] for s in sessions]
+    require_temperature_model("gemini", model)
+    require(len(records) == len(replies) == 5, "Missing exchanges")
+    seen = set()
+    times, observations = [], []
+    for role, rec, reply in zip(ROLES, records, replies):
+        require(
+            set(rec)
+            == {
+                "attempt",
+                "kind",
+                "host",
+                "provider",
+                "sent",
+                "received",
+                "sent_bytes",
+                "received_bytes",
+            }
+            and rec["kind"] == VERSION
+            and rec["host"] == FILES_HOST
+            and rec["provider"] == "gemini",
+            "Unexpected authenticated session",
+        )
+        require(
+            re.fullmatch("[0-9a-f]{32}", rec["attempt"]) and rec["attempt"] not in seen,
+            "Wrong or repeated challenge",
+        )
+        seen.add(rec["attempt"])
+        require(
+            all(HEX.fullmatch(rec[k]) for k in ("sent", "received"))
+            and type(rec["received_bytes"]) is int
+            and rec["received_bytes"] == len(reply)
+            and type(rec["sent_bytes"]) is int
+            and 0 < rec["sent_bytes"] <= 4096,
+            "Bad direction or length",
+        )
+        if role is None:
+            body, date = body_of(reply)
+            require(verdict("gemini", body) == model, "Wrong model")
+            part = unique_json(body)["candidates"][0]["content"]["parts"][0]
+            require(set(part) <= {"text", "thoughtSignature"}, "Unexpected model output")
+        else:
+            meta, date = metadata(reply)
+            observations.append(meta)
+        times.append(date)
+    require(times == sorted(times), "Incorrect response chronology")
+    require(observations[:2] == observations[2:], "File metadata changed")
+    files = observations[:2]
+    require(files[0]["name"] != files[1]["name"], "Same file used twice")
+    lengths = [
+        rec["sent_bytes"] - len(files_request(role, rec["attempt"], files, "", model, sessions[i-1] if i else None))
+        for i, (role, rec) in enumerate(zip(ROLES, records))
+    ]
+    require(len(set(lengths)) == 1 and 1 <= lengths[0] <= 256, "Inconsistent credential lengths")
+    return files, lengths[0]
+
+
+def files_template(role, reply):
+    # Header strings and model metadata remain private. Date is public for the
+    # file lifetime check. SHA-256 slots are reconstructed inside the circuit.
+    return redact("gemini", reply, files=True, metadata=role is not None)[:2]
+
+
+def files_fields(statement):
+    sessions = statement["sessions"]
+    if (len(sessions) != 5 or statement["session"] != sessions[2]
+            or statement["returned_model"] != statement["model"]
+            or len(statement["source_commitments"]) != 2
+            or any(set(s) != {"body", "signature"} or not re.fullmatch("[0-9a-f]{128}", s["signature"])
+                   for s in sessions)):
+        raise ValueError("Expected five signed Gemini sessions and the selected model")
+    return [*statement["source_commitments"], *(s["body"][k] for s in sessions for k in ("sent", "received"))]
+
+
+def files_circuit(statement):
+    files_fields(statement)
+    sessions, model = statement["sessions"], statement["model"]
+    records = [s["body"] for s in sessions]
+    replies = [bytes.fromhex(x) for x in statement["response_templates"]]
+    files, key_size = validate_files(sessions, replies, model)
+    masks = []
+    for role, reply in zip(ROLES, replies):
+        public, mask = files_template(role, reply)
+        require(reply == public, "Noncanonical Gemini response template")
+        masks.append(mask)
+    private_len = sum(sum(bool(c) for c in mask) for mask in masks)
+    private_arg = f", hidden:[u8;{private_len}]" if private_len else ""
+    cursor = 0
+    fn = [
+        OPENING,
+        CODE,
+        f"""
+fn main(hashes:pub [[u8;32];12], h:[[u8;32];2], salts:[[u8;32];2],
+        key:[u8;{key_size}], blinds:[[u8;16];10]{private_arg}) {{
+    let tag:[u8;{len(TAG)}]={list(TAG)};
+    for k in 0..2 {{
+        let mut pre=[0u8;{len(TAG)+64}];
+        for i in 0..{len(TAG)} {{pre[i]=tag[i];}}
+        for i in 0..32 {{pre[{len(TAG)}+i]=salts[k][i];pre[{len(TAG)+32}+i]=h[k][i];}}
+        assert(digest(pre)==hashes[k]);
+    }}
+    for i in 0..{key_size} {{
+        let c=key[i];
+        assert(((c>=65)&(c<=90)) | ((c>=97)&(c<=122)) | ((c>=48)&(c<=57)) | (c==45) | (c==46) | (c==95));
+    }}
+    let fields=[provider_hash(h[0]),provider_hash(h[1])];""",
+    ]
+    for i, (role, rec, reply) in enumerate(zip(ROLES, records, replies)):
+        sent = files_request(role, rec["attempt"], files, "\0" * key_size, model, sessions[i-1] if i else None)
+        for direction, data in enumerate((sent, reply)):
+            j = i * 2 + direction
+            mutable = bytearray(data)
+            insert = None
+            if direction == 0:
+                insert = (sent.index(bytes(key_size)), key_size, "key")
+            elif role is not None:
+                insert = (reply.index(HASH_SLOT), len(HASH_SLOT), f"fields[{role}]")
+            fn.append(f"{{let mut v:[u8;{len(data)+16}]={list(mutable+bytes(16))};")
+            if direction == 1:
+                start = 0
+                for kind, group in itertools.groupby(masks[i]):
+                    count = sum(1 for _ in group)
+                    if kind:
+                        extra = " & (c != 34) & (c != 92)" if kind == 2 else ""
+                        fn.append(f"for i in 0..{count} {{ let c = hidden[{cursor}+i]; assert((c>=32) & (c<=126){extra}); v[{start}+i]=c; }}")
+                        cursor += count
+                    start += count
+            if insert:
+                pos, n, src = insert
+                fn.append(f"for i in 0..{n} {{v[{pos}+i]={src}[i];}}")
+            fn.append(
+                f"for i in 0..16 {{v[{len(data)}+i]=blinds[{j}][i];}} assert(digest(v)==hashes[{j+2}]);}}"
+            )
+    fn.append("}")
+    return "\n".join(fn)
+
+
+def bound_digest(payload):
+    binding = payload.get("manuscript_binding")
+    if not isinstance(binding, dict) or binding.get("policy") != BINDING_POLICY:
+        raise ValueError("This edition predates signed LaTeX entry points. Create a fresh first edition with Create PDF and allocate time.")
+    if (set(binding) != {"policy", "entry_commitment", "source_commitment"}
+            or payload.get("build_profile") != "pdflatex-v1"
+            or payload.get("judge_source", {}).get("policy") != SOURCE_POLICY
+            or not all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in (
+                binding["entry_commitment"], binding["source_commitment"], payload["judge_source"].get("commitment"),
+                payload.get("source_archive_sha256"), payload.get("source_commitment"), payload.get("pdf_sha256")))):
+        raise ValueError("Invalid signed manuscript binding")
+    return binding["source_commitment"]
 
 import random, hashlib, itertools
 canonical = encoded
@@ -381,6 +697,8 @@ def required(history, draws):
     return list(dict.fromkeys([len(history) - 1, *draws]))
 
 def circuit(statement):
+    if statement["policy"] == FILES_POLICY:
+        return files_circuit(statement)
     sizes = statement["sizes"]
     if len(sizes) != 5 or any(
         type(n) is not int or not 0 < n <= MAX_SENT for n in sizes
@@ -463,5 +781,7 @@ POLICY = "consolidated-latex-chain-v1"
 DRAWS = 2
 
 SOURCE_POLICY = "consolidated-latex-utf8-sha256-v1"
+
+BINDING_POLICY = "pohw-latex-entry-and-digest-v2"
 
 LINK = "paper-presence-source-endorsement-v1"

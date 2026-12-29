@@ -26,7 +26,11 @@ def plan_link(payload):
     require(chain["policy"] == POLICY and payload.get("history") == history and payload["build_profile"] == "pdflatex-v1" and not payload.get("abstract_proofs"), "Invalid certified revision history")
     require(chain.get("witness_mode") == "github-actions" and chain.get("personal_witness") is False and "notary_key" not in chain, "This reader requires an independently attested GitHub witness for every continuity link")
     policy = chain.get("evaluation_policy", VERSION)
-    require((policy == REQUEST_POLICY and type(chain.get("temperature")) is int and chain["temperature"] == 0) or (policy == VERSION and "temperature" not in chain), "Unknown evaluation configuration")
+    if policy == FILES_POLICY or "manuscript_binding" in payload:
+        bound_digest(payload)
+        for earlier in ancestors:
+            bound_digest(earlier["payload"])
+    require((policy in (FILES_POLICY, REQUEST_POLICY) and type(chain.get("temperature")) is int and chain["temperature"] == 0) or (policy == VERSION and "temperature" not in chain), "Unknown evaluation configuration")
     require(re.fullmatch("[0-9a-f]{64}",chain["seed"]), "Invalid historical sampling seed")
     draws = selection(history,chain["seed"])
     indexes = required(history,draws)
@@ -47,6 +51,12 @@ def plan_link(payload):
             second = desc["commitment"]
         else:
             second = reference(new,base,endorsements)
+        if policy == FILES_POLICY:
+            first, second = bound_digest(ancestors[index]["payload"]), bound_digest(payload)
+            files_fields(proof)
+            require(chain["provider"] == "gemini", "Expected Gemini for file references")
+        else:
+            require(not any(k in proof for k in ("sessions","github_reads","response_templates")), "Unexpected file sessions")
         body = proof["session"]["body"]
         require(proof["policy"] == policy and proof["model"] == chain["model"] and body["provider"] == chain["provider"] and body["kind"] == VERSION and body["host"] == HOST[body["provider"]] and proof["source_commitments"] == [first,second], "Continuity statement disagrees with the certified manuscripts or protocol")
     return endorsements

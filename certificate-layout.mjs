@@ -4,7 +4,7 @@ const groups = {
   layer_1: ["credited_seconds","validator_policy","passive_liveness","camera_requirement",
     "camera_audit","scoped_time","nullifiers"],
   layer_2: ["engagement","sampled_activity"],
-  layer_3: ["history","continuity","judge_source"]
+  layer_3: ["history","continuity","judge_source", "manuscript_binding"]
 };
 const record = value => value && typeof value === "object" && !Array.isArray(value);
 const fail = () => { throw Error("Invalid certificate evidence layout."); };

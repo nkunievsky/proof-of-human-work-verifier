@@ -4,6 +4,14 @@
 
 This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 and later export one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
 
+## Gemini Files continuity
+
+New LaTeX editions sign a salted commitment to the selected entry path and a salted commitment to the digest of its consolidated source. These accompany the existing signed snapshot, archive and final PDF hashes. The registry attests to the build. No compilation proof is implied.
+
+For a Gemini Files comparison the browser requires the [approved workflow revision](https://github.com/nkunievsky/paper-presence-witness-probe/blob/09cc610a9f634874725e8d76beea3fe625e670c9/.github/workflows/gemini-files.yml) on a GitHub-hosted runner. It checks both attestation bundles, the same ephemeral signing key and five ordered signed TLS session records. The reader rebuilds a Noir program to verify both digest commitments, four matching file metadata reads and the intervening positive judgment under the prescribed prompt and model. Each later request includes a digest of the preceding signed session.
+
+The certificate discloses provider file IDs, file sizes and comparison dates. Manuscripts, source digests, salts and API credentials remain private from the reader. Google receives both manuscripts. The check assumes Gemini reads the same file versions it reports in the bracketing metadata. The older inline policy and its separate workflow pin remain available for existing chains.
+
 ## Reading certificate.json
 
 The PDF and one `certificate.json` travel together. In a new single-author export, expand `document.payload` to see three groups.

@@ -21,6 +21,8 @@ import (
 var pinnedRoots string
 
 const revision = "5bf25351e43e5b2e791c2c6833fcc1329829b9de"
+const filesRevision = "09cc610a9f634874725e8d76beea3fe625e670c9"
+const filesSigner = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/gemini-files.yml@" + filesRevision
 const signer = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/continuity.yml@" + revision
 
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
@@ -37,12 +39,16 @@ func check(args []js.Value) error {
 	if err := json.Unmarshal([]byte(args[1].String()), &b); err != nil {
 		return err
 	}
-	identity, err := verify.NewShortCertificateIdentity("https://token.actions.githubusercontent.com", "", signer, "")
+	expectedSigner, expectedRevision := signer, revision
+	if len(args) == 6 && args[5].Bool() {
+		expectedSigner, expectedRevision = filesSigner, filesRevision
+	}
+	identity, err := verify.NewShortCertificateIdentity("https://token.actions.githubusercontent.com", "", expectedSigner, "")
 	if err != nil {
 		return err
 	}
-	identity.BuildSignerURI = signer
-	identity.BuildSignerDigest = revision
+	identity.BuildSignerURI = expectedSigner
+	identity.BuildSignerDigest = expectedRevision
 	identity.RunnerEnvironment = "github-hosted"
 	identity.SourceRepositoryURI = "https://github.com/" + repo
 	identity.SourceRepositoryIdentifier = id

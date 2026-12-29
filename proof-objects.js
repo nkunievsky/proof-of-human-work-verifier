@@ -1,4 +1,4 @@
-import {parseDocument} from "./certificate-layout.mjs";
+import {parseDocument} from "./certificate-layout.mjs?v=files-054";
 // A signed descriptor contains only a digest and a length. File and URL locations
 // come exclusively from the reader's selection. Read at most one object per call.
 const maxBytes = 8 * 1024 * 1024;

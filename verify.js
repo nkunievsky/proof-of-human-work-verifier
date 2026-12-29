@@ -213,13 +213,21 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
     allocations.add(body.allocation_id);
     if (current !== cert) await signature(trust.public_key,current.signature,body);
     check(!body.abstract_proofs?.length,"This reader does not support legacy abstract-judge proofs.");
+    if (Object.hasOwn(body,"manuscript_binding")) {
+      const b = body.manuscript_binding;
+      check(b?.policy==="pohw-latex-entry-and-digest-v2" && Object.keys(b).length===3 &&
+        body.build_profile==="pdflatex-v1" && body.judge_source?.policy==="consolidated-latex-utf8-sha256-v1" &&
+        [b.entry_commitment,b.source_commitment,body.source_commitment,body.source_archive_sha256,
+          body.pdf_sha256,body.judge_source.commitment].every(x=>typeof x==="string" && digestPattern.test(x)),
+          "Malformed signed manuscript binding.");
+    }
     const chain = body.continuity;
     check(!("continuity" in body) || (chain && typeof chain === "object" && !Array.isArray(chain)), "Malformed continuity evidence.");
     check(!body.history?.length || chain, "Missing continuity evidence for the claimed history.");
     let allocation = body;
     if (chain) {
       progress("Checking signed revision history…");
-      const {verifyLink} = await import("./continuity/check.js");
+      const {verifyLink} = await import("./continuity/check.js?v=files-054");
       links.push(await verifyLink(body,trust,signature,progress));
       if (chain.base_certificate) {
         allocation = chain.base_certificate.payload;

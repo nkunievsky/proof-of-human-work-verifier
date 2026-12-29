@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=calendar-050";
+import {defaultTrust} from "./verify.js?v=files-054";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -167,7 +167,8 @@ function show(r,custom,trust) {
   if(r.history?.links.length) {
     row("Certified revision history",r.history.revisions+" editions · "+duration(r.history.total*1000)+" total");
     row("Inherited recorded time",duration((r.history.total-r.recorded)*1000));
-    row("Continuity verified",r.history.links.map((link,i)=>'Edition '+(r.history.revisions-i)+' · '+link.model+' · '+link.comparisons+' GitHub-witnessed comparison'+(link.comparisons===1?'':'s')).join('; '));
+    if (r.history.links.some(link=>link.files)) row("Gemini Files","The signed file hashes matched before and after comparison. Verification assumes Google read those same file versions during inference.");
+    row("Continuity verified",r.history.links.map((link,i)=>'Edition '+(r.history.revisions-i)+' · '+link.model+(link.files?' via Gemini Files':' inline')+' · '+link.comparisons+' GitHub-witnessed comparison'+(link.comparisons===1?'':'s')).join('; '));
   }
   row(r.history?.links.length ? "Current edition recorded time" : "Registry-attested presence",duration(r.recorded*1000)+(r.team ? " across contributing devices" : ""));
   row(chained ? "Current edition timestamped windows" : "Timestamped camera windows verified",String((r.counts.cameraCheckpoints ?? r.counts.camera)-(r.counts.uncheckedCamera??0)));
@@ -218,7 +219,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=layers-053",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=files-054",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);
