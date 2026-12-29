@@ -1,5 +1,5 @@
-import {canonical} from '../verify.js?v=files-059';
-import {checkHonk} from './honk.js?v=files-059';
+import {canonical} from '../verify.js?v=webrtc-061';
+import {checkHonk} from './honk.js?v=webrtc-061';
 const runtime=new URL('./runtime/',import.meta.url);
 const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -9,7 +9,7 @@ async function loadPolicy() {
   const {loadPyodide}=await import('./runtime/pyodide.mjs');
   const py=await loadPyodide({indexURL:runtime.href});
   for(const file of ['policy.py','plan.py']){
-    const r=await fetch(new URL(file+'?v=files-059',import.meta.url));
+    const r=await fetch(new URL(file+'?v=webrtc-061',import.meta.url));
     require(r.ok,'Could not load the continuity verification policy.');
     py.runPython(await r.text());
   }
@@ -18,7 +18,7 @@ async function loadPolicy() {
 async function loadSigstore(){
   await import('./runtime/wasm_exec.js');
   const go=new globalThis.Go();
-  const r=await fetch(new URL('witness.wasm?v=files-059',runtime));
+  const r=await fetch(new URL('witness.wasm?v=webrtc-061',runtime));
   require(r.ok,'Could not load the witness verifier.');
   const {instance}=await WebAssembly.instantiate(await r.arrayBuffer(),go.importObject);
   void go.run(instance);
@@ -38,12 +38,21 @@ async function witness(sessions,evidence,repo,signature,files) {
   require(evidence?.repository===repo && /^[1-9][0-9]*$/.test(evidence.run) && /^[1-9][0-9]*$/.test(evidence.repository_id),'Witness run identity mismatch.');
   const checkBundle=await (sigstore??=loadSigstore());
   const records={};
+  let profile=files?.profile ?? false;
   for(const name of ['ready','receipt']){
     const bytes=binary(evidence.artifacts[name+'.json']), bundle=binary(evidence.artifacts[name+'.sigstore.json']);
     require(bytes.length<=256000 && bundle.length<=256000,'Witness artifact exceeds the protocol limit.');
-    const error=checkBundle(bytes,decoder.decode(bundle),repo,evidence.repository_id,evidence.run,files?.profile ?? false);
-    require(error==='','GitHub witness attestation failed. '+error);
     records[name]=JSON.parse(decoder.decode(bytes));
+    // The ready record can only select a pinned identity. Require both bundles
+    // under that same identity and still enforce the provider-specific policy.
+    if(name==='ready' && Object.hasOwn(records.ready,'transport')) {
+      require(files && records.ready.transport==='pohw-files-direct-v1' &&
+        /^[a-f0-9]{64}$/.test(records.ready.answer_sha256) &&
+        /^[a-f0-9]{64}$/.test(records.ready.client_key),'Invalid direct witness identity.');
+      profile='direct';
+    }
+    const error=checkBundle(bytes,decoder.decode(bundle),repo,evidence.repository_id,evidence.run,profile);
+    require(error==='','GitHub witness attestation failed. '+error);
     if(name==='ready')records.digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   }
   const {ready,receipt,digest}=records;

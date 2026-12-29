@@ -4,6 +4,10 @@
 
 This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 and later export one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
 
+## Direct GitHub witness
+
+The verifier accepts a [separately pinned WebRTC Files workflow](https://github.com/nkunievsky/paper-presence-witness-probe/blob/6173de155ddf4c84259ee24ebfa556c782d4c758/.github/workflows/direct-files.yml) for Gemini, OpenAI and Claude. Both GitHub attestations must identify that revision, the same hosted run and the same witness. The comparison must still satisfy the provider-specific proof and signature checks. The browser needs neither a WebRTC connection nor a GitHub login. Previously supported workflow pins remain available for older certificates.
+
 ## OpenAI and Claude file comparisons
 
 The browser recognizes two experimental file protocols for large LaTeX revisions. It checks the [approved workflow](https://github.com/nkunievsky/paper-presence-witness-probe/blob/ce4935004b94fc321ba31daf5a920e2409808d99/.github/workflows/provider-files.yml), both GitHub attestations, ordered witness signatures and the proof against both signed manuscript commitments. The provider can read the manuscripts. File IDs, sizes and execution metadata can be visible to readers. The API key and source hashes remain private.

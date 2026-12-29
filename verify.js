@@ -227,7 +227,7 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
     let allocation = body;
     if (chain) {
       progress("Checking signed revision history…");
-      const {verifyLink} = await import("./continuity/check.js?v=files-059");
+      const {verifyLink} = await import("./continuity/check.js?v=webrtc-061");
       links.push(await verifyLink(body,trust,signature,progress));
       if (chain.base_certificate) {
         allocation = chain.base_certificate.payload;

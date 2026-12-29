@@ -21,6 +21,8 @@ import (
 var pinnedRoots string
 
 const revision = "5bf25351e43e5b2e791c2c6833fcc1329829b9de"
+const directRevision = "6173de155ddf4c84259ee24ebfa556c782d4c758"
+const directSigner = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/direct-files.yml@" + directRevision
 const providerRevision = "ce4935004b94fc321ba31daf5a920e2409808d99"
 const providerSigner = "https://github.com/nkunievsky/paper-presence-witness-probe/.github/workflows/provider-files.yml@" + providerRevision
 const filesRevision = "09cc610a9f634874725e8d76beea3fe625e670c9"
@@ -44,6 +46,8 @@ func check(args []js.Value) error {
 	expectedSigner, expectedRevision := signer, revision
 	if len(args) == 6 {
 		switch {
+		case args[5].Type() == js.TypeString && args[5].String() == "direct":
+			expectedSigner, expectedRevision = directSigner, directRevision
 		case args[5].Type() == js.TypeString && args[5].String() == "provider":
 			expectedSigner, expectedRevision = providerSigner, providerRevision
 		case args[5].Type() == js.TypeBoolean && args[5].Bool():
