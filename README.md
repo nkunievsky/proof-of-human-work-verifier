@@ -2,7 +2,9 @@
 
 [**Verify a certificate**](https://nkunievsky.github.io/proof-of-human-work-verifier/) · [**Compare two allocations**](https://nkunievsky.github.io/proof-of-human-work-verifier/#compare) · [**Install the VS Code extension**](https://github.com/nkunievsky/proof-of-human-work-vscode)
 
-This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. Extension 0.7.38 and later export one self-contained certificate.json. Older split exports still use their adjacent proof files. For a large certificate, download it and select the local file.
+This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. For a large certificate, download it and select the local file.
+
+> **Camera compatibility** · Use the MiniFASNet V2 camera format from preview 0.7.69 for every edition and contributing device. The reader rejects the previous camera format, including when it appears in an earlier linked edition.
 
 ## Direct GitHub witness
 
@@ -49,7 +51,7 @@ The reader checks the registry signature, required camera evidence and proofs un
 
 ### Camera evidence
 
-For earlier dated certificates, the verifier checks the signed chain and timestamps for all accepted camera windows. Short exports from 0.7.40 can limit face proofs to windows with credited seconds. The verifier reconstructs this set from each device's time checkpoints and checks an additional complete window if needed for partial minutes. Long sampled histories still require a verified delay puzzle. Older exhaustive certificates require proofs for every accepted window.
+The reader checks the three committed YuNet candidate lists in each proved window using `circuits/camera-compact-v2.wasm`. The detection threshold is 0.70. The local recorder runs MiniFASNet V2 at a liveness threshold of 0.80. The reader checks that the signed screening report covers every credited second. The camera proof does not independently establish image capture, liveness or identity.
 
 ### Checking private recording dates
 

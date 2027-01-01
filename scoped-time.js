@@ -1,7 +1,7 @@
 import {pairedPolicy,coverage} from "./paired-audit.js?v=calendar-050";
-import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-050";
+import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=camera-069";
 import {proofText} from "./proof-objects.js";
-import {canonical} from './verify.js?v=calendar-050';
+import {canonical} from './verify.js?v=camera-069';
 import {checkScopedProof} from './continuity/honk.js?v=calendar-050';
 import {checkPrivateTime, isPrivateTime} from "./private-time.mjs";
 import {macPolicy,macModel} from "./mac-activity.js?v=calendar-050";

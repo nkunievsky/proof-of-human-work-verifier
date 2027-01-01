@@ -1,4 +1,4 @@
-import {defaultTrust} from "./verify.js?v=webrtc-061";
+import {defaultTrust} from "./verify.js?v=camera-069";
 
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
@@ -182,7 +182,7 @@ function show(r,custom,trust) {
   if (r.counts.excludedCameraMinutes) row("Excluded camera minutes in this edition",String(r.counts.excludedCameraMinutes)+" · zero credited seconds");
   row("Contributing devices with verified samples",r.auditedDevices+" of "+r.devices);
   row("Estimated engagement",r.active === null ? "No modeled time in this certificate" : duration(r.active)+" across "+duration(r.modeled*1000)+" of modeled presence");
-  if (r.counts.camera) row("What the sample proves",r.counts.cameraPolicy==="camera-minute-3-yunet-candidates-v1" ? "Each of three committed candidate lists in every proved window contains a qualifying YuNet face detection. Image capture, candidate extraction and liveness rely on the recorder." : r.counts.cameraPolicy==="camera-minute-3-yunet-output-maps-v1" ? "At least one qualifying face in each of three committed YuNet output maps per proved window. Image-to-map inference and liveness rely on the recorder. The proof does not identify the person." : "The private-pixel classifier ran on the three frames in each disclosed window.");
+  if (r.counts.camera) row("What the sample proves",r.counts.cameraPolicy==="camera-minute-3-yunet-candidates-v2" ? "Each of three committed candidate lists in every proved window contains a qualifying YuNet face detection. Image capture, candidate extraction and liveness rely on the recorder." : r.counts.cameraPolicy==="camera-minute-3-yunet-output-maps-v1" ? "At least one qualifying face in each of three committed YuNet output maps per proved window. Image-to-map inference and liveness rely on the recorder. The proof does not identify the person." : "The private-pixel classifier ran on the three frames in each disclosed window.");
   const proofs = [];
   if (r.counts.pairedDevices) proofs.push("Verified overlap markers for all "+r.counts.pairedSeconds+" seconds in private audits");
   else if (r.scoped) proofs.push("Timestamp and marker proofs covering "+r.scoped+" seconds");
@@ -223,7 +223,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=webrtc-061",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=camera-069",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);

@@ -1,7 +1,7 @@
 // The proof binds the private dated receipts to this ordered, undated projection.
 // Load only verifier modules distributed with the reader.
 import {proofText} from "./proof-objects.js";
-import {compactPolicy,verifyMapReceipt} from "./map-receipt.mjs";
+import {compactV2,cameraModule,verifyMapReceipt} from "./map-receipt.mjs?v=camera-069";
 import {macModel} from "./mac-activity.js?v=calendar-050";
 import {pairedPolicy,fullPolicy,ledgerMethod,pairedPlan} from "./paired-audit.js?v=calendar-050";
 export const calendarPolicy = "private-calendar-mac-v1";
@@ -42,8 +42,16 @@ async function receipt(file,root,descriptor,objects,calendar) {
   verifyMapReceipt(modules.get(file),root,bytes,calendar?"private calendar":"camera");
 }
 export async function verifyCalendar(p,issuer,objects,known=new Map()) {
+  check(p.camera_audit?.policy===compactV2);
+  const proofs=await timestampedSlots(p,issuer,objects,known);
+  for (const [root,proof] of proofs) await receipt(cameraModule(compactV2),root,proof,objects,false);
+  return proofs.length;
+}
+
+// Validate the private time ledger and return the face proofs still to verify.
+export async function timestampedSlots(p,issuer,objects,known=new Map()) {
   const s=p.scoped_time, a=p.camera_audit;
-  check(isCalendar(p) && p.engagement?.model===macModel && a.policy===compactPolicy);
+  check(isCalendar(p) && p.engagement?.model===macModel);
   check(!p.sampled_activity?.samples?.length);
   if (p.kind!=="paper-contribution-v1") {
     check(p.finalized_at_precision==="utc-day" && Number.isSafeInteger(p.finalized_at) &&
@@ -150,11 +158,12 @@ export async function verifyCalendar(p,issuer,objects,known=new Map()) {
     chosen=new Set((await samplePositions(pool.length,seed,size)).map(i=>pool[i]));
   } else check(!Object.hasOwn(a,"sampling"));
   if (![...chosen].some(i=>accepted[i].full)) chosen.add(accepted.findIndex(r=>r.full));
+  const proofs=[];
   for (const [i,slot] of a.slots.entries()) {
     exact(slot,chosen.has(i)?"proof":"");
-    if (chosen.has(i)) await receipt("camera-compact.wasm",raw(accepted[i].camera[2]),slot.proof,objects,false);
+    if (chosen.has(i)) proofs.push([raw(accepted[i].camera[2]),slot.proof]);
   }
-  return chosen.size;
+  return proofs;
 }
 
 // Keep the key and SHA-256 inputs reader-controlled. The author supplies only

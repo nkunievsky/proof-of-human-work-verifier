@@ -1,9 +1,10 @@
 import {fullPolicy,pairedPolicy,coverage} from "./paired-audit.js?v=calendar-050";
-import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=calendar-050";
+import {isCalendar,verifyCalendar} from "./calendar-proof.js?v=camera-069";
 import {proofText} from "./proof-objects.js";
-import {isolatedCameraScope,isolatedCameraRequirement} from './camera.js?v=camera-040';
+import {isolatedCameraScope,isolatedCameraRequirement} from './camera.js?v=camera-069';
 import {isPrivateTime,sampledTimePolicy} from './private-time.mjs';
-import { singleFacePad, padPolicy, policy, model } from "./policies.js";
+import { padPolicy, policy, model } from "./policies.js?v=camera-069";
+import {compactV2} from "./map-receipt.mjs?v=camera-069";
 
 export const defaultTrust = {
   registry_id: "94293088-5a7f-436b-8644-b5bf61d0bf8f",
@@ -69,17 +70,18 @@ function markers(body,seen) {
 }
 function liveness(body,isOwner) {
   const r = body.passive_liveness;
+  if (body.camera_audit) {
+    check(body.camera_audit.policy === compactV2 && r?.screened_seconds === body.credited_seconds,
+      "This verifier requires the MiniFASNet V2 camera format and screening for every credited second. Earlier camera formats are unsupported.");
+  }
   if (!r && isOwner) return;
-  const reported = [padPolicy,singleFacePad].find(p => p.id === r?.policy_id);
-  const mixed = r?.policy_id === "face-pad-mn3-window-v1-and-v2";
-  check(r && (reported || mixed) && r.attestation === "registry-signed" && integer(r.screened_seconds) &&
+  check(r?.policy_id === padPolicy.id && r.attestation === "registry-signed" && integer(r.screened_seconds) &&
     r.screened_seconds <= body.credited_seconds && same(Object.keys(r.windows).sort(),["inconclusive","passed","rejected"]) &&
     Object.values(r.windows).every(integer) && (!r.screened_seconds || r.windows.passed > 0),"Invalid registry-signed liveness coverage.");
   if (isOwner) {
     const parts = body.validator_policy.policies ?? [{policy:body.validator_policy,credited_seconds:body.credited_seconds}];
-    const covered = mixed ? [singleFacePad,padPolicy] : [reported];
-    if (mixed) check(covered.every(p=>parts.some(x=>same(x.policy,p)&&x.credited_seconds>0)),"Invalid mixed camera policy");
-    check(parts.filter(x=>covered.some(p=>same(x.policy,p))).reduce((n,x)=>n+x.credited_seconds,0) === r.screened_seconds,"Liveness time differs from the signed policy allocation.");
+    const covered = parts.filter(x=>same(x.policy,padPolicy)).reduce((n,x)=>n+x.credited_seconds,0);
+    check(covered === r.screened_seconds,"Liveness time differs from the signed policy allocation.");
   }
 }
 function field(value) { return value.toString(16).padStart(2,"0").padEnd(64,"0"); }
@@ -227,7 +229,7 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
     let allocation = body;
     if (chain) {
       progress("Checking signed revision history…");
-      const {verifyLink} = await import("./continuity/check.js?v=webrtc-061");
+      const {verifyLink} = await import("./continuity/check.js?v=camera-069");
       links.push(await verifyLink(body,trust,signature,progress));
       if (chain.base_certificate) {
         allocation = chain.base_certificate.payload;
@@ -312,7 +314,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
   if (p.visible_abstract) check(p.visible_abstract.policy === "poppler-cropbox-2000-tesseract-eng-page1-v1","Unknown visible abstract policy.");
   const seen = new Set();
   markers(p,seen);
-  const {checkScopedTime} = await import("./scoped-time.js?v=calendar-050");
+  const {checkScopedTime} = await import("./scoped-time.js?v=camera-069");
   const sampledTime = p.scoped_time?.policy===sampledTimePolicy ? p.scoped_time.audit.openings.length : null;
   let scoped = await checkScopedTime(p,trust.public_key,trust.scoped_credentials,credentials,sourceFor(p),cameraSlots);
   check(seen.size || p.team,"The certificate has no time allocation.");
@@ -358,14 +360,14 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
       counts.uncreditedCameraWindowsSkipped = (counts.uncreditedCameraWindowsSkipped ?? 0) + skipped;
     }
     if (!Object.hasOwn(report,"sampling")) return;
-    const {sampledCameraPopulation} = await import("./camera.js?v=camera-040");
+    const {sampledCameraPopulation} = await import("./camera.js?v=camera-069");
     const {sampleSize} = await import("./sampled-time.js");
     const n = sampledCameraPopulation(report);
     counts.cameraSampledPopulation = (counts.cameraSampledPopulation ?? 0) + n;
     counts.cameraDrawn = (counts.cameraDrawn ?? 0) + sampleSize(n);
   }
   if (p.camera_audit !== undefined) {
-    const {verifyCamera} = await import("./camera.js?v=camera-040");
+    const {verifyCamera} = await import("./camera.js?v=camera-069");
     const known = cameraSlots;
     counts.cameraPolicy = p.camera_audit.policy;
     counts.cameraCheckpoints = p.camera_audit.slots.length;
@@ -427,7 +429,7 @@ async function verifyAllocation(p,trust,progress,histories,cameraSlots,allSecond
       await signature(issuer.public_key,env.signature,b);
       keys.add(issuer.public_key); registries.add(issuer.registry_id);
       if ("camera_audit" in b) {
-        const {verifyCamera} = await import("./camera.js?v=camera-040");
+        const {verifyCamera} = await import("./camera.js?v=camera-069");
         const windows = isCalendar(b) ? b.camera_audit.slots.filter(s=>Object.hasOwn(s,"proof")).length : await verifyCamera(b.camera_audit,b.work_id,issuer.public_key,signature,cameraSlots,
           b.credited_seconds,sourceFor(b),b.scoped_time?.checkpoints);
         counts.camera += windows;

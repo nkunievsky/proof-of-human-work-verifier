@@ -1,30 +1,27 @@
-export const singleFacePad = {
-  "id": "face-pad-mn3-window-v1",
+export const padPolicy = {
+  "id": "face-pad-minifasnet-v2-window-v1",
   "detector": "OpenCV YuNet 2023mar",
   "opencv": "4.11.0",
-  "requires": "exactly one detected face with width and height at least 64 source pixels",
+  "requires": "at least one detected face with width and height at least 64 source pixels",
   "liveness": "passive RGB presentation-attack screening",
   "identity_verified": false,
   "sample_gap_limit_seconds": 2.5,
   "accounting": "whole seconds inside a run of qualifying samples",
   "model_sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
-  "score_threshold": 0.9,
+  "score_threshold": 0.7,
   "nms_threshold": 0.3,
   "top_k": 5000,
   "preprocessing": "RGB to BGR; fit within 320x320 preserving aspect ratio; INTER_AREA resize; black padding right and bottom",
-  "pad_model_sha256": "c4c99af04603b62d7e44f6f4daeb33e0daeccc696008c0b1d62f6f5cebbb3262",
-  "pad_input": "clipped YuNet face rectangle, RGB 128x128 bilinear, channel normalization per Open Model Zoo",
+  "pad_model_sha256": "b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907",
+  "pad_input": "clipped YuNet rectangle expanded 2.7x, BGR 80x80 bilinear, unscaled, softmax class 1",
   "min_real_score": 0.8,
   "max_spoof_real_score": 0.2,
   "window_frames": 3,
   "repeat_history_frames": 32,
-  "window_rule": "one qualifying face and real score >= threshold per sample, no face crop repeated in recent session history",
+  "window_rule": "highest valid real score among qualifying crops, first in detector order on ties; same threshold and repeat check on the selected crop",
   "capture_attested": false,
   "pad_inference_zk": false
 };
-export const padPolicy = {...singleFacePad, id:"face-pad-mn3-window-v2",
-  requires:"at least one detected face with width and height at least 64 source pixels",
-  window_rule:"highest valid real score among qualifying crops, first in detector order on ties; same threshold and repeat check on the selected crop"};
 export const model = "ee7dcff20d96a6693f064f0627dcd2e3ff97f879b774db3f9abdb597b3fe109a";
 export const policy = {
   "alpha": 0.995,

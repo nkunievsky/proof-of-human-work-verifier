@@ -1,7 +1,7 @@
 import {proofText} from "./proof-objects.js";
-import {canonical} from "./verify.js?v=camera-040";
+import {canonical} from "./verify.js?v=camera-069";
 
-import {verifyMapReceipt, cameraModule, mapPolicy, compactPolicy} from "./map-receipt.mjs";
+import {verifyMapReceipt, cameraModule, mapPolicy, compactV2} from "./map-receipt.mjs?v=camera-069";
 const verifiers = new Map();
 const policy = "camera-minute-3-experimental-v1";
 const text = new TextEncoder();
@@ -126,7 +126,7 @@ export async function requiredCameraMinutes(report,work,credential,ordered,compl
 export async function verifyCamera(report,work,credential,signature,known,creditedSeconds,objects,checkpoints) {
   const isolated = report?.scope === isolatedCameraScope;
   if ((!isolated && report?.scope !== "disclosed-history-only") ||
-      (isolated ? ![mapPolicy,compactPolicy].includes(report.policy) : ![policy,mapPolicy].includes(report.policy)) ||
+      (isolated ? ![mapPolicy,compactV2].includes(report.policy) : ![policy,mapPolicy].includes(report.policy)) ||
       !Array.isArray(report.runs) || !Array.isArray(report.slots) || !report.slots.length ||
       (!isolated && report.slots.length > 1440) || !hashPattern.test(credential)) fail();
   const {ordered,excluded,availableSeconds,complete} = cameraSchedule(report,isolated);
@@ -178,7 +178,7 @@ export async function verifyCamera(report,work,credential,signature,known,credit
     }
     if (!Object.hasOwn(item,"proof")) fail();
     const {commitment,...header}=b;
-    if (report.policy === mapPolicy || report.policy === compactPolicy) {
+    if ([mapPolicy,compactV2].includes(report.policy)) {
       const proof = await proofText(item.proof, isolated ? objects : undefined);
       if (proof.length > 4*Math.ceil(4*1024*1024/3)) fail();
       const file = cameraModule(report.policy);

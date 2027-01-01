@@ -1,4 +1,4 @@
-import {canonical} from '../verify.js?v=webrtc-061';
+import {canonical} from '../verify.js?v=camera-069';
 import {checkHonk} from './honk.js?v=webrtc-061';
 const runtime=new URL('./runtime/',import.meta.url);
 const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));

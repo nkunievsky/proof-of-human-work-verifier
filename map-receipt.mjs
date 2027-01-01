@@ -1,8 +1,8 @@
 export const mapPolicy = "camera-minute-3-yunet-output-maps-v1";
-export const compactPolicy = "camera-minute-3-yunet-candidates-v1";
+export const compactV2 = "camera-minute-3-yunet-candidates-v2";
 export function cameraModule(policy) {
   if (policy === mapPolicy) return "camera-map.wasm";
-  if (policy === compactPolicy) return "camera-compact.wasm";
+  if (policy === compactV2) return "camera-compact-v2.wasm";
   throw Error("Unknown YuNet camera policy");
 }
 
