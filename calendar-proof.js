@@ -42,7 +42,8 @@ async function receipt(file,root,descriptor,objects,calendar) {
   verifyMapReceipt(modules.get(file),root,bytes,calendar?"private calendar":"camera");
 }
 export async function verifyCalendar(p,issuer,objects,known=new Map()) {
-  check(p.camera_audit?.policy===compactV2);
+  if (p.camera_audit?.policy !== compactV2)
+    throw Error("Unsupported camera format. This verifier requires MiniFASNet V2 evidence from preview 0.7.69 or a compatible recording.");
   const proofs=await timestampedSlots(p,issuer,objects,known);
   for (const [root,proof] of proofs) await receipt(cameraModule(compactV2),root,proof,objects,false);
   return proofs.length;
