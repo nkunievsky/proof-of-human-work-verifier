@@ -246,11 +246,12 @@ export async function verify(pdf,cert,trust,progress,histories=[],audit=null,obj
       for (const part of parts) {
         const issuer=part===allocation?trust.public_key:part.issuer.public_key;
         const id=part.scoped_time?.credential;
+        if (part.credited_seconds && !id) audit.missingCredential=true;
         if (audit.strict && part.credited_seconds && (!id || trust.scoped_credentials?.[issuer]!==id))
           throw Error("Every contributing credential needs an independently pinned scoped-time proof.");
         if (id && audit.credentials.has(issuer) && audit.credentials.get(issuer)!==id)
           throw Error("Recording credential changed under the same signing key.");
-        if (id) audit.credentials.set(issuer,id);
+        if (id && part.credited_seconds) audit.credentials.set(issuer,id);
         for(const marker of part.nullifiers) {
           const previous=audit.owners.get(marker);
           if(previous && previous!==allocationHash)

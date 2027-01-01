@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {addIssuer,readTransport} from "../portable.js";
+import {addIssuer,readInputs,readTransport} from "../portable.js";
 import {proofText} from "../proof-objects.js";
 
 const content = "synthetic proof";
@@ -47,6 +47,17 @@ assert.equal((await read(v2)).legacyFile,null);
 assert.equal((await read(v1,pins)).legacyFile,v1);
 assert.deepEqual((await read(v2)).cert,(await read(v1,pins)).cert);
 const wrong = {...key,public_key:"cd".repeat(32)};
+const pair=(a,b,trust=null)=>readInputs({input:a,external},{input:b,external},trust,null,null);
+for (const [a,b] of [[v1,v2],[await v2.arrayBuffer(),v1],[v1,await v2.arrayBuffer()],[v2,v2]]) {
+  const [x,y]=await pair(a,b);
+  assert.deepEqual(x.trust,key);
+  assert.equal(x.trust,y.trust);
+  assert.equal(Boolean(x.legacyFile),a===v1);
+  assert.equal(Boolean(y.legacyFile),b===v1);
+}
+await assert.rejects(pair(v2,addIssuer(v1,wrong)),/expected registry/);
+await assert.rejects(pair(v1,v2,wrong),/expected registry/);
+assert.equal((await pair(v1,v2,pins))[1].trust,pins);
 await assert.rejects(read(v2,wrong), /expected registry/);
 await assert.rejects(read(v2,null,wrong), /pinned registry/);
 await assert.rejects(read(addIssuer(v1,{...key,registry_id:"other"})), /signed registry/);

@@ -43,7 +43,7 @@ createSource("second-pdf","Second paper PDF",".pdf,application/pdf","#second-inp
 form.addEventListener("input",clear);
 let comparing = false, authenticating = false;
 const strictBox = document.querySelector("#require-scoped");
-const preferences = {single:false,compare:true,authenticate:false};
+const preferences = {single:false,compare:false,authenticate:false};
 const mode = () => comparing ? "compare" : authenticating ? "authenticate" : "single";
 function keyStatus() {
   const selected = keyInput.files.length > 0;
@@ -73,7 +73,10 @@ function setMode() {
 }
 setMode();
 window.addEventListener("hashchange",setMode);
-strictBox.onchange = keyStatus;
+strictBox.onchange = () => {
+  if (strictBox.checked) document.querySelector("#issuer").open = true;
+  keyStatus();
+};
 keyInput.onchange = () => {keyStatus(); clear();};
 document.querySelector("#reset-key").onclick = () => {keyInput.value=""; keyInput.onchange();};
 
@@ -141,12 +144,18 @@ function authenticateLink() {
 function show(r) {
   const chained = Boolean(r.history?.links.length);
   if (r.compared) {
-    const {conflicts,shared} = r.compared;
-    status(conflicts ? "Overlapping allocations found" : "No conflicting markers found", conflicts > 0);
-    explain("Both certificates passed verification. " +
-      (conflicts ? duration(conflicts*1000)+" of recorded time appears in distinct signed allocations." :
-        "No disclosed second was claimed by two distinct signed allocations.") +
-      (shared ? " The histories share "+duration(shared*1000)+" from identical signed allocations." : ""));
+    const {conflicts,shared,incomplete} = r.compared;
+    if (conflicts) {
+      status("Overlapping allocations found",true);
+      explain(duration(conflicts*1000)+" of recorded time appears in distinct signed allocations.");
+    } else if (incomplete) {
+      status("Cannot rule out overlap",true);
+      explain("Both certificates passed verification. Some credited time lacks a recording credential or the two histories include different recording identities.");
+    } else {
+      status("No overlapping allocations found");
+      explain("Both certificates passed verification. No second was claimed by distinct allocations under the same recording credential.");
+    }
+    if (shared) explain("The histories share "+duration(shared*1000)+" from identical signed allocations. Shared history is excluded from the overlap count.");
   } else if (authenticating) status("Issuer key matched and certificate verified");
   else status(chained ? "Certificate and revision history verified" : "Certificate and camera audit verified");
   if (r.keySource === "supplied") {
@@ -176,7 +185,7 @@ function show(r) {
   if(r.compared) {
     row("Second PDF",pdfCheck(r.compared.edition));
     row("Comparison policy",r.compared.strict ? "Independently pinned recording credentials required." :
-      "Disclosed markers only. Different recording identities can produce different markers for the same time.");
+      "Compared the disclosed time markers. This check cannot detect reuse across separate recording identities.");
     row("First history",duration(r.history.total*1000));
     row("Second history",duration(r.compared.total*1000));
     row("Second PDF SHA-256",r.compared.hash,true);
@@ -264,7 +273,7 @@ form.addEventListener("submit",async event => {
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=issuer-070",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=compare-070",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);

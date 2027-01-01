@@ -6,7 +6,7 @@
 <meta name="description" content="Verify the PDF, certificate and proofs for a Proof of Human Work edition, or check two signed allocation histories for overlapping time.">
 <title>Certificate verifier · Proof of Human Work</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css?v=issuer-070">
-<script type="module" src="app.js?v=issuer-070"></script>
+<script type="module" src="app.js?v=compare-070"></script>
 </head>
 <body>
 <header><div class="bar"><a class="brand" href="./"><img width="32" height="32" src="mark.svg" alt=""> Proof of Human Work</a>
@@ -37,7 +37,7 @@
 <div class="actions"><button class="primary" type="submit" id="submit-task">Verify certificate</button></div></form>
 <section id="result" hidden aria-live="polite" aria-atomic="true" tabindex="-1"></section></div>
 <aside><h2 id="info-title">What gets checked</h2><div id="single-info"><p>The browser checks the registry signature, required camera evidence and edition proofs. Add a PDF to verify that it matches the signed allocation.</p><p>An embedded key lets you check the evidence. Use <a href="#authenticate">Authenticate issuer</a> to match the signer to a key you trust.</p></div>
-<div id="compare-info" hidden><p>Both certificates must pass verification. The reader then compares their per-second allocation markers, including those in their revision histories.</p><p>Reusing the same signed allocation in a shared history is reported separately. A marker in two distinct signed allocations is a conflict.</p><p>Strict mode needs a trusted recording credential file. You can choose a marker-only comparison under Verification options.</p></div>
+<div id="compare-info" hidden><p>Choose two certificates from the same registry. New certificates include the public key. Add either PDF to check that it matches.</p><p>The verifier checks both histories for seconds claimed by distinct allocations. It reports shared revisions separately.</p><p>To check the recording credentials against an independent file, enable that option under <strong>Verification options</strong>.</p></div>
 <div id="authenticate-info" hidden><p>A match ties the certificate to the key you chose. Your source for that key establishes whose key it is. The check cannot identify the person on camera.</p>
 <h3>For authors</h3><p>On the issuing Mac, open the VS Code Command Palette and run <strong>Proof of Human Work: Export Issuer Public Key</strong>. Share the resulting <code>registry-public-key.json</code> through an independent channel.</p>
 <p>For an older installation, use the public <code>registry-public-key.json</code> in the edition’s hidden <code>.presence-output</code> folder. Never share <code>authority.json</code> or your registry folder.</p></div>

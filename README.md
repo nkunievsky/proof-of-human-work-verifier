@@ -99,16 +99,19 @@ For the new Mac profile, the verifier checks the timestamps covering the activit
 
 ## Compare two histories
 
-Choose **Compare allocations** and provide two certificates from the same registry. Each PDF is optional. A supplied PDF must match its certificate. The result reports the document-match status separately for each paper. The reader verifies each independently before reporting a comparison. It matches disclosed per-second markers across both histories, including signed ancestor allocations and team contributions.
+Choose **Compare allocations** and provide two certificates from the same registry. No separate credential file is required by default. Each PDF is optional. A supplied PDF must match its certificate. Either self-contained certificate can supply the common public key for a compatible older export. If both lack the key, the verifier needs a known registry key or one you supply.
+
+The reader verifies both signatures and proofs before comparing per-second markers across the histories, including signed ancestor allocations and team contributions. The result reports the document match separately for each paper.
 
 | Result | Interpretation |
 | --- | --- |
 | Shared signed allocation | The same marker belongs to the same authenticated allocation in both histories. This includes rechecking the same edition or inheriting a common ancestor. |
 | Overlapping allocations | The same marker belongs to distinct signed allocations. The report counts these conflicting seconds. |
-| No conflicting markers found | The reader found no conflicting marker in the two supplied histories under the selected policy. |
+| No overlapping allocations found | The histories cover the same recording credentials and no marker belongs to distinct allocations. |
+| Cannot rule out overlap | Some recording credentials are missing or the contributing devices differ. |
 | Verification incomplete | A supplied edition or a required trust or evidence check failed. There is no completed comparison verdict. |
 
-Strict comparison requires independent credential pins for all credited contributors. Select the trusted recording credential JSON under **Registry and recording credential**. The optional marker-only policy reports only what the disclosed markers show. Separate identities and undisclosed certificates limit what a reader can detect. Estimated active time is distinct from recorded seconds.
+To check the credentials against an independent source, enable **Require an independently pinned recording credential for every allocation** under **Verification options** and select the trusted recording credential JSON under **Registry and recording credential**. This optional check requires a match for every credited contributor. Separate identities and undisclosed certificates limit what a reader can detect. Estimated active time is distinct from recorded seconds.
 
 ## Running locally
 

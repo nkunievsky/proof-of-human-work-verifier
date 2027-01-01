@@ -40,6 +40,21 @@ export function addIssuer(file, key) {
   return new Blob([issuerHeader,line,"\n",file.slice(header.length)],{type:"application/json"});
 }
 
+// A recent export can supply the common public key for an older one in either
+// position. Both certificates must still verify under that same key.
+export async function readInputs(first, second, trust, signature, fallback) {
+  const open = ({input, external}, key) => readTransport(input, key, external, signature, fallback);
+  if (!second) return [await open(first, trust)];
+  const hasKey = async ({input}) => {
+    const prefix = input.slice(0, issuerHeader.length);
+    return (prefix instanceof Blob ? await prefix.text() : utf8.decode(prefix)) === issuerHeader;
+  };
+  const reverse = !trust && !(await hasKey(first)) && await hasKey(second);
+  const a = await open(reverse ? second : first, trust);
+  const b = await open(reverse ? first : second, a.trust);
+  return reverse ? [b,a] : [a,b];
+}
+
 export async function readTransport(input, trust, external, signature, fallback) {
   const file=input instanceof Blob ? input : new Blob([input]);
   const start = await file.slice(0,header.length).text();
