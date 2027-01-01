@@ -1,12 +1,12 @@
-import {defaultTrust} from "./verify.js?v=camera-069";
-
 const form = document.querySelector("#verify-form");
 const result = document.querySelector("#result");
 const keyInput = document.querySelector("#key");
 const sources = new Map();
-let worker, controller, generation = 0;
+let worker, controller, downloadURL, generation = 0;
 function clear() {
   generation++;
+  if (downloadURL) URL.revokeObjectURL(downloadURL);
+  downloadURL = null;
   worker?.terminate();
   worker = null;
   controller?.abort();
@@ -41,30 +41,40 @@ createSource("pdf","Paper PDF",".pdf,application/pdf");
 createSource("second-cert","Second certificate",".json,application/json","#second-inputs");
 createSource("second-pdf","Second paper PDF",".pdf,application/pdf","#second-inputs");
 form.addEventListener("input",clear);
-let comparing = false;
+let comparing = false, authenticating = false;
 const strictBox = document.querySelector("#require-scoped");
-const preferences = {single:false,compare:true};
+const preferences = {single:false,compare:true,authenticate:false};
+const mode = () => comparing ? "compare" : authenticating ? "authenticate" : "single";
+function keyStatus() {
+  const selected = keyInput.files.length > 0;
+  document.querySelector("#reset-key").hidden = !selected;
+  document.querySelector("#key-status").textContent = selected ? "key selected" : authenticating || strictBox.checked ? "required" : "optional";
+}
 function setMode() {
   clear();
-  const next = location.hash === "#compare";
-  preferences[comparing ? "compare" : "single"] = strictBox.checked;
-  comparing = next;
-  strictBox.checked = preferences[next ? "compare" : "single"];
-  for (const [id, selected] of [["single-mode",!next],["compare-mode",next]]) {
-    const link = document.getElementById(id);
-    if (selected) link.setAttribute("aria-current","page");
+  preferences[mode()] = strictBox.checked;
+  comparing = location.hash === "#compare";
+  authenticating = location.hash === "#authenticate";
+  strictBox.checked = preferences[mode()];
+  for (const id of Object.keys(preferences)) {
+    const link = document.getElementById(id+"-mode");
+    if (id === mode()) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
+    document.getElementById(id+"-info").hidden = id !== mode();
   }
-  document.querySelector("#second-panel").hidden = !next;
-  document.querySelector("#single-info").hidden = next;
-  document.querySelector("#compare-info").hidden = !next;
-  document.querySelector("#first-heading").textContent = next ? "First paper" : "Paper and certificate";
-  document.querySelector("#submit-task").textContent = next ? "Compare allocations" : "Verify certificate";
-  document.querySelector("#info-title").textContent = next ? "How overlap is counted" : "What gets checked";
+  document.querySelector("#auth-guide").hidden = !authenticating;
+  document.querySelector("#key-help").hidden = authenticating;
+  document.querySelector("#issuer").open = authenticating || strictBox.checked || !!keyInput.files.length;
+  document.querySelector("#second-panel").hidden = !comparing;
+  document.querySelector("#first-heading").textContent = comparing ? "First paper" : "Paper and certificate";
+  document.querySelector("#submit-task").textContent = comparing ? "Compare allocations" : authenticating ? "Authenticate issuer" : "Verify certificate";
+  document.querySelector("#info-title").textContent = comparing ? "How overlap is counted" : authenticating ? "What a match means" : "What gets checked";
+  keyStatus();
 }
 setMode();
 window.addEventListener("hashchange",setMode);
-keyInput.onchange = () => {document.querySelector("#reset-key").hidden = !keyInput.files.length; clear();};
+strictBox.onchange = keyStatus;
+keyInput.onchange = () => {keyStatus(); clear();};
 document.querySelector("#reset-key").onclick = () => {keyInput.value=""; keyInput.onchange();};
 
 function directURL(input,id) {
@@ -122,7 +132,13 @@ function duration(ms) {
   const s = ms/1000, h = Math.floor(s/3600), m = Math.floor(s%3600/60);
   return [h ? h+" h" : "",m ? m+" min" : "",(s%60 || !h && !m) ? Number((s%60).toFixed(3))+" s" : ""].filter(Boolean).join(" ");
 }
-function show(r,custom,trust) {
+function authenticateLink() {
+  const link = document.createElement("a");
+  link.href = "#authenticate";
+  link.textContent = "Authenticate issuer";
+  result.append(link);
+}
+function show(r) {
   const chained = Boolean(r.history?.links.length);
   if (r.compared) {
     const {conflicts,shared} = r.compared;
@@ -131,8 +147,25 @@ function show(r,custom,trust) {
       (conflicts ? duration(conflicts*1000)+" of recorded time appears in distinct signed allocations." :
         "No disclosed second was claimed by two distinct signed allocations.") +
       (shared ? " The histories share "+duration(shared*1000)+" from identical signed allocations." : ""));
-  } else status(chained ? "Certificate and revision history verified" : "Certificate and camera audit verified");
-  explain("The allocation signature is valid under "+(custom ? "the registry key you supplied." : "the verifier’s published registry key."));
+  } else if (authenticating) status("Issuer key matched and certificate verified");
+  else status(chained ? "Certificate and revision history verified" : "Certificate and camera audit verified");
+  if (r.keySource === "supplied") {
+    explain("The registry ID and signature match the public key you supplied. This authenticates the issuer only if you obtained the key independently.");
+  } else if (r.keySource === "project") {
+    explain("The signature matches the verifier’s published registry key.");
+  } else {
+    explain("The signature is valid under the embedded public key. The issuer’s identity has not been independently authenticated.");
+    authenticateLink();
+  }
+  if (r.upgraded) {
+    explain("This older certificate passed. Save a copy with the public key included so readers can verify it without a separate key file. The signed evidence and PDF stay unchanged.");
+    const link = document.createElement("a");
+    downloadURL = URL.createObjectURL(r.upgraded);
+    link.href = downloadURL;
+    link.download = "certificate.json";
+    link.textContent = "Download self-contained certificate";
+    result.append(link);
+  }
   const dl = document.createElement("dl");
   function row(label,value,mono=false) {
     const dt=document.createElement("dt"),dd=document.createElement("dd");
@@ -196,7 +229,7 @@ function show(r,custom,trust) {
       proofs.length ? proofs.join(" · ") : "No embedded proofs in this allocation");
   row("Certified PDF SHA-256",r.hash,true);
   row("Registry ID",r.registry,true);
-  row("Registry public key",trust.public_key,true);
+  row("Registry public key",r.issuerKey,true);
   result.append(dl); result.focus();
 }
 form.addEventListener("submit",async event => {
@@ -207,28 +240,36 @@ form.addEventListener("submit",async event => {
   function fail(message) {
     if (current !== generation) return;
     controller.abort(); worker?.terminate(); worker=null;
-    status("Verification incomplete",true); explain(message); result.focus();
+    status("Verification incomplete",true); explain(message);
+    if (!authenticating && message.includes("Authenticate issuer")) authenticateLink();
+    result.focus();
   }
   try {
     const custom = keyInput.files[0];
+    if (authenticating && !custom) throw Error("Choose the issuer’s public key from an independent source.");
     if (custom?.size > 8192) throw Error("Choose a small registry public key JSON file.");
-    let trust = defaultTrust;
+    let trust = null;
     if (custom) {
       try {
         const key = JSON.parse(await custom.text());
-        if (typeof key.registry_id !== "string" || typeof key.public_key !== "string" || !/^[a-f0-9]{64}$/.test(key.public_key)) throw Error();
+        if (typeof key.registry_id !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(key.registry_id) ||
+            typeof key.public_key !== "string" || !/^[a-f0-9]{64}$/.test(key.public_key) ||
+            Object.keys(key).some(k=>!["registry_id","public_key","scoped_credentials"].includes(k))) throw Error();
+        const pins = key.scoped_credentials;
+        if (pins !== undefined && (!pins || typeof pins !== "object" || Array.isArray(pins) ||
+            Object.entries(pins).some(([k,v])=>!/^[a-f0-9]{64}$/.test(k) || typeof v !== "string" || !/^[a-f0-9]{64}$/.test(v)))) throw Error();
         trust = {registry_id:key.registry_id,public_key:key.public_key,scoped_credentials:key.scoped_credentials};
       } catch { throw Error("The registry key must contain a registry_id and a 32-byte hexadecimal public_key."); }
     }
     const [pdf,certificate] = await Promise.all([read("pdf",controller.signal),read("certificate",controller.signal)]);
     if (current !== generation) return;
     status("Checking the signed evidence…");
-    worker = new Worker(new URL("./worker.js?v=camera-069",import.meta.url));
+    worker = new Worker(new URL("./worker.js?v=issuer-070",import.meta.url));
     worker.onmessage = ({data}) => {
       if (current !== generation) return;
       if (data.progress) status(data.progress);
       else if (data.error) fail(data.error);
-      else {worker.terminate(); worker=null; show(data.result,custom,trust);}
+      else {worker.terminate(); worker=null; show(data.result);}
     };
     worker.onerror = () => fail("The verification engine could not run in this browser. Reload the page or try a current browser.");
     const files = [...document.querySelector("#camera-history").files];
@@ -242,7 +283,7 @@ form.addEventListener("submit",async event => {
     const manifestURL = certSource.file.disabled ? directURL(certSource.url.value.trim(),"certificate").href : null;
     const secondSource = sources.get("second-cert");
     const secondURL = comparing && secondSource.file.disabled ? directURL(secondSource.url.value.trim(),"second-cert").href : null;
-    worker.postMessage({pdf,certificate,trust,histories,comparison,manifestURL,secondURL,proofFiles,strict:document.querySelector("#require-scoped").checked,exhaustive:document.querySelector("#require-exhaustive").checked},
+    worker.postMessage({pdf,certificate,trust,authenticate:authenticating,histories,comparison,manifestURL,secondURL,proofFiles,strict:strictBox.checked,exhaustive:document.querySelector("#require-exhaustive").checked},
       [pdf,certificate,...histories,...comparison].filter(x=>x instanceof ArrayBuffer));
   } catch (err) {fail(err.message);}
 });

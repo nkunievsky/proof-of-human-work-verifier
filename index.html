@@ -5,31 +5,42 @@
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Verify the PDF, certificate and proofs for a Proof of Human Work edition, or check two signed allocation histories for overlapping time.">
 <title>Certificate verifier · Proof of Human Work</title>
-<link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
-<script type="module" src="app.js?v=camera-069"></script>
+<link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css?v=issuer-070">
+<script type="module" src="app.js?v=issuer-070"></script>
 </head>
 <body>
 <header><div class="bar"><a class="brand" href="./"><img width="32" height="32" src="mark.svg" alt=""> Proof of Human Work</a>
 <nav aria-label="Project"><a href="https://github.com/nkunievsky/proof-of-human-work-vscode">VS Code extension</a><a href="https://github.com/nkunievsky/proof-of-human-work-verifier">Source code ↗</a></nav></div></header>
 <main><h1>Certificate verifier</h1>
-<p class="intro">Verify a published edition or check whether two papers claim the same recorded time.</p>
+<p class="intro">Check a paper’s evidence, compare recorded time or confirm the issuer’s signing key.</p>
 <noscript>Enable JavaScript to run the verifier in your browser.</noscript>
-<nav class="switch" aria-label="Verification task"><a href="#verify" id="single-mode" aria-current="page">Verify a certificate</a><a href="#compare" id="compare-mode">Compare allocations</a></nav>
+<nav class="switch" aria-label="Verification task"><a href="#verify" id="single-mode" aria-current="page">Verify a certificate</a><a href="#compare" id="compare-mode">Compare allocations</a><a href="#authenticate" id="authenticate-mode">Authenticate issuer</a></nav>
 <div class="layout"><div>
 <form id="verify-form">
+<section id="auth-guide" class="panel" hidden>
+<h2>Confirm who signed the certificate</h2>
+<ol class="steps">
+<li><strong>Obtain a public key separately.</strong> Use a trusted institutional profile or contact the issuer through an address you already know. A key bundled with the paper alone cannot establish the issuer’s identity.</li>
+<li><strong>Choose the certificate and the key file.</strong> Add the published PDF to check the exact document. The verifier checks the registry ID, signature and proofs against your chosen key.</li>
+</ol>
+</section>
 <section class="panel"><h2 id="first-heading">Paper and certificate</h2><p class="hint">Choose the single certificate.json file. Add the distributed PDF to check the document match.</p><div class="inputs" id="inputs"></div>
 <details><summary>Evidence folder <small>older exports only</small></summary><label>Folder containing the exported proof files<input type="file" id="proof-folder" webkitdirectory multiple></label><p>For local exports with adjacent pp-*.blob files, select their folder. A certificate link resolves its proof files beside it.</p></details></section>
 <section class="panel" id="second-panel" hidden><h2>Second paper</h2><p class="hint">Choose another edition signed by the same registry.</p><div class="inputs" id="second-inputs"></div>
 <details><summary>Second evidence folder <small>older exports only</small></summary><label>Folder for the second certificate<input type="file" id="second-proof-folder" webkitdirectory multiple></label></details></section>
-<section class="options"><details id="issuer"><summary>Registry and recording credential</summary><p>The default key identifies the project registry. For another issuer, supply a public key obtained independently of the certificate. Strict comparison also needs trusted recording credential pins for each contributing device.</p><label>Trusted public key or recording-credential.json<input type="file" id="key" accept=".json,application/json"></label><button type="button" id="reset-key" hidden>Use default key</button></details>
+<section class="options"><details id="issuer"><summary>Registry and recording credential <small id="key-status">optional</small></summary>
+<p id="key-help">New certificates include a public signing key. To check who issued one, use <a href="#authenticate">Authenticate issuer</a>. Strict comparisons require independent recording credentials for each contributing device.</p>
+<label>Independent public key or recording-credential.json<input type="file" id="key" accept=".json,application/json"></label><button type="button" id="reset-key" hidden>Clear selected key</button></details>
 <details id="policy"><summary>Verification options</summary><label class="check"><input type="checkbox" id="require-scoped">Require an independently pinned recording credential for every allocation</label>
 <label class="check"><input type="checkbox" id="require-exhaustive">Require directly checked timestamps for every credited second</label>
 <label>Additional certificates for camera-history checks<input type="file" id="camera-history" multiple accept=".json,application/json"></label></details></section>
 <div class="actions"><button class="primary" type="submit" id="submit-task">Verify certificate</button></div></form>
 <section id="result" hidden aria-live="polite" aria-atomic="true" tabindex="-1"></section></div>
-<aside><h2 id="info-title">What gets checked</h2><div id="single-info"><p>The browser checks the registry signature, required camera evidence and edition proofs. Add a PDF to verify that it matches the signed allocation.</p><p>The report distinguishes recorded presence from estimated editor activity.</p></div>
+<aside><h2 id="info-title">What gets checked</h2><div id="single-info"><p>The browser checks the registry signature, required camera evidence and edition proofs. Add a PDF to verify that it matches the signed allocation.</p><p>An embedded key lets you check the evidence. Use <a href="#authenticate">Authenticate issuer</a> to match the signer to a key you trust.</p></div>
 <div id="compare-info" hidden><p>Both certificates must pass verification. The reader then compares their per-second allocation markers, including those in their revision histories.</p><p>Reusing the same signed allocation in a shared history is reported separately. A marker in two distinct signed allocations is a conflict.</p><p>Strict mode needs a trusted recording credential file. You can choose a marker-only comparison under Verification options.</p></div>
-<h3>Camera compatibility</h3><p>Use the MiniFASNet V2 format from preview 0.7.69. Earlier camera formats are unsupported, including in a linked history.</p>
+<div id="authenticate-info" hidden><p>A match ties the certificate to the key you chose. Your source for that key establishes whose key it is. The check cannot identify the person on camera.</p>
+<h3>For authors</h3><p>On the issuing Mac, open the VS Code Command Palette and run <strong>Proof of Human Work: Export Issuer Public Key</strong>. Share the resulting <code>registry-public-key.json</code> through an independent channel.</p>
+<p>For an older installation, use the public <code>registry-public-key.json</code> in the edition’s hidden <code>.presence-output</code> folder. Never share <code>authority.json</code> or your registry folder.</p></div>
 <h3>File privacy</h3><p>Selected files are processed on your device. Using a link contacts its host. Some proofs also require public verification data.</p>
 <a href="https://github.com/nkunievsky/proof-of-human-work-vscode/blob/main/docs/user-guide.pdf">Read the user guide ↗</a></aside></div>
 </main><footer><div class="bar"><span>Proof of Human Work</span><a href="https://github.com/nkunievsky/proof-of-human-work-verifier/issues">Report a verifier issue ↗</a></div></footer>

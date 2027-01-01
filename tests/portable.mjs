@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {readTransport} from "../portable.js";
+import {addIssuer,readTransport} from "../portable.js";
 import {proofText} from "../proof-objects.js";
 
 const content = "synthetic proof";
@@ -35,3 +35,22 @@ for (const item of [flat,{...grouped,layer_1:null},{...grouped,credited_seconds:
     {...grouped,layer_2:{engagement:{},credited_seconds:1}},
     {...grouped,layer_4:{}},{...grouped,evidence_layout:"unknown"}])
   await assert.rejects(open(file(item)), /layout/);
+
+const key = {registry_id:"demo",public_key:"ab".repeat(32)};
+const pins = {...key,scoped_credentials:{[key.public_key]:"12".repeat(32)}};
+const v1 = file({...grouped,registry_id:key.registry_id});
+const v2 = addIssuer(v1,pins);
+const read = (data,expected=null,fallback=null)=>readTransport(data,expected,external,null,fallback);
+assert.deepEqual((await read(v2)).trust,key);
+assert.deepEqual((await read(v2,pins)).trust,pins);
+assert.equal((await read(v2)).legacyFile,null);
+assert.equal((await read(v1,pins)).legacyFile,v1);
+assert.deepEqual((await read(v2)).cert,(await read(v1,pins)).cert);
+const wrong = {...key,public_key:"cd".repeat(32)};
+await assert.rejects(read(v2,wrong), /expected registry/);
+await assert.rejects(read(v2,null,wrong), /pinned registry/);
+await assert.rejects(read(addIssuer(v1,{...key,registry_id:"other"})), /signed registry/);
+const text = await v2.text();
+for (const change of ['"scoped_credentials":{},','"registry_id":"demo",','"private_key":"bad",']) {
+  await assert.rejects(read(new Blob([text.replace('"issuer":{','"issuer":{'+change)])),/Invalid embedded issuer/);
+}

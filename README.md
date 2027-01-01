@@ -1,10 +1,10 @@
 # Proof of Human Work · Certificate verifier
 
-[**Verify a certificate**](https://nkunievsky.github.io/proof-of-human-work-verifier/) · [**Compare two allocations**](https://nkunievsky.github.io/proof-of-human-work-verifier/#compare) · [**Install the VS Code extension**](https://github.com/nkunievsky/proof-of-human-work-vscode)
+[**Verify a certificate**](https://nkunievsky.github.io/proof-of-human-work-verifier/) · [**Compare two allocations**](https://nkunievsky.github.io/proof-of-human-work-verifier/#compare) · [**Authenticate issuer**](https://nkunievsky.github.io/proof-of-human-work-verifier/#authenticate) · [**Install the VS Code extension**](https://github.com/nkunievsky/proof-of-human-work-vscode)
 
 This repository hosts the public browser verifier for Proof of Human Work. It runs on GitHub Pages. Select a certificate to check its signed evidence. Include its distributed PDF to check the document match. Select local files or enter direct HTTPS links that permit browser access. For a large certificate, download it and select the local file.
 
-> **Camera compatibility** · Use the MiniFASNet V2 camera format from preview 0.7.69 for every edition and contributing device. The reader rejects the previous camera format, including when it appears in an earlier linked edition.
+New exports include the issuer’s public signing key. Select the certificate and PDF for a standard check. A valid signature shows that the evidence matches the included key. To establish whose key it is, use **Authenticate issuer** with a public key from an independent source.
 
 ## Direct GitHub witness
 
@@ -47,7 +47,17 @@ The signed `evidence_layout` value `pohw-layers-v1` specifies the grouping. Befo
 
 ## Verify one edition
 
-The reader checks the registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result. The default public key identifies the project registry. Supply a public key obtained independently when checking an edition from another issuer.
+The reader checks the registry signature, required camera evidence and proofs under the edition’s policy. Supported revision chains also require the browser’s approved GitHub witness evidence. A personal-test chain cannot earn the hosted-witness result.
+
+## Authenticate issuer
+
+1. Obtain the signing key through a channel you already trust, such as an institutional directory or a previously confirmed address. Authors can use **Proof of Human Work: Export Issuer Public Key** on the issuing Mac. Share only the exported public file.
+2. Open [Authenticate issuer](https://nkunievsky.github.io/proof-of-human-work-verifier/#authenticate). Select the certificate, the independent public key file and, optionally, the exact PDF.
+3. Check the result. An issuer match binds the evidence to that key. It cannot identify the person in the camera frames. An incorrect key fails verification even when the embedded key would work.
+
+After authenticating a supported v1 portable certificate, choose **Download self-contained certificate** to add the public key locally. The original URL and hosted files stay unchanged. A PDF that linked to the old certificate still points there.
+
+The v2 portable format adds an `issuer` record before `document`. Its only fields are `registry_id` and the Ed25519 `public_key`. The reader checks the registry ID against the signed payload and uses the key for all required signatures, including a signed page index when present. It retains the project key for older project certificates and rejects an embedded key that conflicts with that pin. External credential requirements and the reader’s proof verification keys remain independent of this record.
 
 ### Camera evidence
 

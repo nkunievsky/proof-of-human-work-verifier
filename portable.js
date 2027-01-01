@@ -3,6 +3,8 @@
 import {openCertificate} from "./proof-objects.js?v=files-054";
 
 const header = '{"kind":"paper-presence-portable-v1",\n';
+const issuerHeader = '{"kind":"paper-presence-portable-v2",\n';
+const issuerPattern = /^"issuer":\{"registry_id":"([A-Za-z0-9._-]{1,128})","public_key":"([a-f0-9]{64})"\},$/;
 const maxLine = 6 * 8 * 1024 * 1024 + 128;
 const utf8 = new TextDecoder("utf-8", {fatal:true});
 const bytes = new TextEncoder();
@@ -31,11 +33,21 @@ async function* lines(blob) {
   } finally { reader.releaseLock(); }
 }
 
-export async function readTransport(input, trust, external, signature) {
+// Only call after the complete v1 file has passed verification with the reader's key.
+export function addIssuer(file, key) {
+  const line = '"issuer":'+JSON.stringify({registry_id:key.registry_id,public_key:key.public_key})+',';
+  if (!issuerPattern.test(line)) throw Error("Cannot export this registry ID or public key.");
+  return new Blob([issuerHeader,line,"\n",file.slice(header.length)],{type:"application/json"});
+}
+
+export async function readTransport(input, trust, external, signature, fallback) {
   const file=input instanceof Blob ? input : new Blob([input]);
-  if (await file.slice(0,header.length).text() !== header) {
+  const start = await file.slice(0,header.length).text();
+  const embedded = start === issuerHeader;
+  if (!embedded) trust ??= fallback;
+  if (!embedded && start !== header) {
     if (file.size>64*1024*1024) throw Error("This legacy certificate exceeds the 64 MiB single-JSON limit.");
-    return {cert:await openCertificate(await file.arrayBuffer(),trust,external,signature),objects:external};
+    return {cert:await openCertificate(await file.arrayBuffer(),trust,external,signature),objects:external,trust};
   }
   let number=0, metadata, closed=false;
   const records=new Map();
@@ -43,11 +55,22 @@ export async function readTransport(input, trust, external, signature) {
     number++;
     if (number===1) continue;
     if (closed) throw Error("Unexpected trailing certificate data.");
-    if (number===2) {
+    if (embedded && number===2) {
+      if (end-start>512) throw Error("Invalid embedded issuer.");
+      const match = issuerPattern.exec(await file.slice(start,end).text());
+      if (!match) throw Error("Invalid embedded issuer. A registry ID and public signing key are required.");
+      const [,registry_id,public_key] = match;
+      // An embedded key can never supply recording-credential pins or replace a reader's key.
+      if (fallback?.registry_id === registry_id && fallback.public_key !== public_key)
+        throw Error("The certificate conflicts with the verifier’s pinned registry key.");
+      if (trust && (trust.registry_id!==registry_id || trust.public_key!==public_key))
+        throw Error("The certificate does not match the expected registry ID and public key.");
+      trust ??= {registry_id,public_key};
+    } else if (number===(embedded ? 3 : 2)) {
       const line=await file.slice(start,end).text();
       if (!line.startsWith('"document":') || !line.endsWith(',')) throw Error("Malformed portable certificate header.");
       metadata=bytes.encode(line.slice(11,-1));
-    } else if (number===3) {
+    } else if (number===(embedded ? 4 : 3)) {
       if (await file.slice(start,end).text() !== '"objects":{') throw Error("Missing portable proof index.");
     } else if (end-start===2 && await file.slice(start,end).text()==='}}') {
       closed=true;
@@ -68,5 +91,8 @@ export async function readTransport(input, trust, external, signature) {
     if (typeof value!=="string") throw Error("Invalid portable proof text.");
     return bytes.encode(value); // The caller checks length and SHA-256 against the signed descriptor.
   }
-  return {cert:await openCertificate(metadata,trust,objects,signature),objects};
+  const cert=await openCertificate(metadata,trust,objects,signature);
+  if (embedded && cert?.payload?.registry_id !== trust.registry_id)
+    throw Error("The embedded issuer differs from the signed registry.");
+  return {cert,objects,trust,legacyFile:embedded ? null : file};
 }

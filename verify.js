@@ -200,7 +200,7 @@ async function evidence(body, submit, objects) {
 export async function verify(pdf,cert,trust,progress,histories=[],audit=null,objects=null,historyObjects=null) {
   const p = cert?.payload;
   check(p?.kind === "attendance-allocation-v1" && p.proof_type === "ed25519-registry-receipt" && p.zero_knowledge === false,"Unsupported certificate format. Choose a Proof of Human Work allocation certificate.");
-  check(typeof trust?.registry_id === "string" && trust.registry_id === p.registry_id,"The certificate names a different registry. Supply an independently trusted key for its issuer under Registry key.");
+  check(typeof trust?.registry_id === "string" && trust.registry_id === p.registry_id,"The signed registry ID does not match the expected issuer. Check the public key and certificate.");
   await signature(trust.public_key,cert.signature,p);
   const edition = pdf === null ? null : await matchPDF(pdf,cert,trust);
   const allSeconds = new Set(), allocations = new Set(), cameraSlots = new Map();
